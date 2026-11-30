@@ -50,19 +50,106 @@ local success, err = pcall(function()
     local mobileNumElements = {}
     local FlyToggleBtn = nil
     local flyToggleUI = nil
+    local LockOnBtn = nil
 
     -- KEYBINDS
     local flyKeybind = Enum.KeyCode.F
     local targetKeybind = Enum.KeyCode.R
     local tpAllKeybind = Enum.KeyCode.T
     local menuKeybind = Enum.KeyCode.LeftControl
+    local lockOnKeybind = Enum.KeyCode.Q
     local waitingForKeybind = nil
-    local flyKeybindBtn, targetKeybindBtn, tpAllKeybindBtn, menuKeybindBtn = nil, nil, nil, nil
+    local waitingForKeybindSince = 0
+    local flyKeybindBtn, targetKeybindBtn, tpAllKeybindBtn, menuKeybindBtn, lockOnKeybindBtn = nil, nil, nil, nil, nil
     local tpAllToggleUI = nil
+    local lastKeybindAssignAt = 0
+
+    local function BeginKeybindWait(which)
+        waitingForKeybind = which
+        waitingForKeybindSince = tick()
+    end
+
+    local function ClearKeybindWait()
+        waitingForKeybind = nil
+        waitingForKeybindSince = 0
+    end
+
+    local function RefreshKeybindTitles()
+        pcall(function()
+            if tpAllKeybindBtn and tpAllKeybindBtn.SetTitle then
+                tpAllKeybindBtn:SetTitle("TP All Hotkey: [" .. KeyCodeToName(tpAllKeybind) .. "]")
+            end
+            if targetKeybindBtn and targetKeybindBtn.SetTitle then
+                targetKeybindBtn:SetTitle("Target Hotkey: [" .. KeyCodeToName(targetKeybind) .. "]")
+            end
+            if flyKeybindBtn and flyKeybindBtn.SetTitle then
+                flyKeybindBtn:SetTitle("Fly Hotkey: [" .. KeyCodeToName(flyKeybind) .. "]")
+            end
+            if menuKeybindBtn and menuKeybindBtn.SetTitle then
+                menuKeybindBtn:SetTitle("Menu Hotkey: [" .. KeyCodeToName(menuKeybind) .. "]")
+            end
+            if lockOnKeybindBtn and lockOnKeybindBtn.SetTitle then
+                lockOnKeybindBtn:SetTitle("Lock On Hotkey: [" .. KeyCodeToName(lockOnKeybind) .. "]")
+            end
+        end)
+    end
+
+    -- LOCK ON
+    local lockOnActive = false
+    local lockOnPlayer = nil
+    local lockOnMode = "Aim" -- "Aim" | "Silent"
+    local LockOnCornerGui = nil
+    local lockOnCorners = {} -- TL, TR, BL, BR frames
 
     local function KeyCodeToName(kc)
+        if kc == nil then return "OFF" end
         if typeof(kc) == "EnumItem" then return kc.Name end
         return tostring(kc)
+    end
+
+    local function KeyMatches(bind, key)
+        if bind == nil or key == nil then return false end
+        if bind == key then return true end
+        local ok1, n1 = pcall(function() return bind.Name end)
+        local ok2, n2 = pcall(function() return key.Name end)
+        return ok1 and ok2 and n1 == n2
+    end
+
+    local function AssignKeybind(which, key)
+        local name = (key and key.Name) or "OFF"
+        if which == "tpall" then
+            tpAllKeybind = key
+            if tpAllKeybindBtn and tpAllKeybindBtn.SetTitle then
+                pcall(function() tpAllKeybindBtn:SetTitle("TP All Hotkey: [" .. name .. "]") end)
+            end
+        elseif which == "target" then
+            targetKeybind = key
+            if targetKeybindBtn and targetKeybindBtn.SetTitle then
+                pcall(function() targetKeybindBtn:SetTitle("Target Hotkey: [" .. name .. "]") end)
+            end
+        elseif which == "fly" then
+            flyKeybind = key
+            if flyKeybindBtn and flyKeybindBtn.SetTitle then
+                pcall(function() flyKeybindBtn:SetTitle("Fly Hotkey: [" .. name .. "]") end)
+            end
+        elseif which == "menu" then
+            menuKeybind = key
+            if menuKeybindBtn and menuKeybindBtn.SetTitle then
+                pcall(function() menuKeybindBtn:SetTitle("Menu Hotkey: [" .. name .. "]") end)
+            end
+            if key then
+                pcall(function()
+                    if Window.SetToggleKey then Window:SetToggleKey(key) end
+                end)
+            end
+        elseif which == "lockon" then
+            lockOnKeybind = key
+            if lockOnKeybindBtn and lockOnKeybindBtn.SetTitle then
+                pcall(function() lockOnKeybindBtn:SetTitle("Lock On Hotkey: [" .. name .. "]") end)
+            end
+        end
+        lastKeybindAssignAt = tick()
+        ClearKeybindWait()
     end
 
     local targetModeEnabled = false
@@ -257,21 +344,39 @@ local success, err = pcall(function()
     FlyToggleBtn.Visible = true
     Instance.new("UICorner", FlyToggleBtn).CornerRadius = UDim.new(0.5, 0)
 
+    -- LOCK ON BUTTON (mobile)
+    LockOnBtn = Instance.new("TextButton")
+    LockOnBtn.Name = "LockOnBtn"
+    LockOnBtn.Parent = TargetMobileGui
+    LockOnBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+    LockOnBtn.Position = UDim2.new(0.05, 0, 0.52, 0)
+    LockOnBtn.Size = UDim2.new(0, 50, 0, 45)
+    LockOnBtn.Font = Enum.Font.SourceSansBold
+    LockOnBtn.Text = "LOCK"
+    LockOnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    LockOnBtn.TextSize = 12
+    LockOnBtn.Active = true
+    LockOnBtn.BorderSizePixel = 0
+    LockOnBtn.Visible = true
+    Instance.new("UICorner", LockOnBtn).CornerRadius = UDim.new(0.5, 0)
+
     -- Lưu base size để scale
     local baseSizes = {
         [TargetToggleBtn] = UDim2.new(0, 45, 0, 45),
         [ModeTargetBtn] = UDim2.new(0, 55, 0, 25),
         [NumTargetBox] = UDim2.new(0, 55, 0, 28),
         [FlyToggleBtn] = UDim2.new(0, 45, 0, 45),
+        [LockOnBtn] = UDim2.new(0, 50, 0, 45),
     }
     local baseTextSizes = {
         [TargetToggleBtn] = 15,
         [ModeTargetBtn] = 12,
         [NumTargetBox] = 14,
         [FlyToggleBtn] = 13,
+        [LockOnBtn] = 12,
     }
 
-    mobileNumElements = { TargetToggleBtn, ModeTargetBtn, NumTargetBox, FlyToggleBtn }
+    mobileNumElements = { TargetToggleBtn, ModeTargetBtn, NumTargetBox, FlyToggleBtn, LockOnBtn }
 
     -- Hàm apply scale
     local function ApplyNumScale(scale)
@@ -683,6 +788,184 @@ local success, err = pcall(function()
         return Vector2.new(vs.X / 2, vs.Y / 2)
     end
 
+    -- ========== LOCK ON ==========
+    local function SetLockOnBtnUI(on)
+        pcall(function()
+            if not LockOnBtn then return end
+            LockOnBtn.Text = on and "ON" or "LOCK"
+            LockOnBtn.BackgroundColor3 = on and Color3.fromRGB(30, 200, 30) or Color3.fromRGB(180, 40, 40)
+        end)
+    end
+
+    local function CreateLockOnCorners()
+        if LockOnCornerGui then
+            pcall(function() LockOnCornerGui:Destroy() end)
+            LockOnCornerGui = nil
+            lockOnCorners = {}
+        end
+        local sg = Instance.new("ScreenGui")
+        sg.Name = "QHubLockOnCorners"
+        sg.ResetOnSpawn = false
+        sg.IgnoreGuiInset = true
+        sg.DisplayOrder = 1000
+        pcall(function() sg.Parent = game:GetService("CoreGui") end)
+        if not sg.Parent then sg.Parent = LP:WaitForChild("PlayerGui") end
+        LockOnCornerGui = sg
+
+        local function makeCorner()
+            local f = Instance.new("Frame")
+            f.BackgroundTransparency = 1
+            f.BorderSizePixel = 0
+            f.Size = UDim2.fromOffset(18, 18)
+            f.Visible = false
+            f.Parent = sg
+            -- L hình bằng 2 frame
+            local h = Instance.new("Frame")
+            h.BorderSizePixel = 0
+            h.BackgroundColor3 = Color3.fromRGB(255, 30, 30)
+            h.Size = UDim2.new(1, 0, 0, 3)
+            h.Parent = f
+            local v = Instance.new("Frame")
+            v.BorderSizePixel = 0
+            v.BackgroundColor3 = Color3.fromRGB(255, 30, 30)
+            v.Size = UDim2.new(0, 3, 1, 0)
+            v.Parent = f
+            return f, h, v
+        end
+
+        local tl, tlH, tlV = makeCorner()
+        tlH.Position = UDim2.new(0, 0, 0, 0)
+        tlV.Position = UDim2.new(0, 0, 0, 0)
+        local tr, trH, trV = makeCorner()
+        trH.Position = UDim2.new(0, 0, 0, 0)
+        trV.Position = UDim2.new(1, -3, 0, 0)
+        local bl, blH, blV = makeCorner()
+        blH.Position = UDim2.new(0, 0, 1, -3)
+        blV.Position = UDim2.new(0, 0, 0, 0)
+        local br, brH, brV = makeCorner()
+        brH.Position = UDim2.new(0, 0, 1, -3)
+        brV.Position = UDim2.new(1, -3, 0, 0)
+
+        lockOnCorners = { TL = tl, TR = tr, BL = bl, BR = br }
+    end
+
+    CreateLockOnCorners()
+
+    local function HideLockOnCorners()
+        for _, c in pairs(lockOnCorners) do
+            if c then c.Visible = false end
+        end
+    end
+
+    local function UpdateLockOnCorners(plr)
+        if not plr or not plr.Character then
+            HideLockOnCorners()
+            return
+        end
+        local char = plr.Character
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local head = char:FindFirstChild("Head")
+        if not hrp then
+            HideLockOnCorners()
+            return
+        end
+
+        local top = (head and head.Position or hrp.Position) + Vector3.new(0, 1.2, 0)
+        local bottom = hrp.Position - Vector3.new(0, 2.5, 0)
+        local cf = hrp.CFrame
+        local right = cf.RightVector * 1.4
+
+        local corners3D = {
+            TL = top - right,
+            TR = top + right,
+            BL = bottom - right,
+            BR = bottom + right,
+        }
+
+        local anyOn = false
+        for name, pos3 in pairs(corners3D) do
+            local sp, onScreen = Cam:WorldToViewportPoint(pos3)
+            local frame = lockOnCorners[name]
+            if frame then
+                if onScreen and sp.Z > 0 then
+                    frame.Position = UDim2.fromOffset(sp.X - 9, sp.Y - 9)
+                    frame.Visible = true
+                    anyOn = true
+                else
+                    frame.Visible = false
+                end
+            end
+        end
+        if not anyOn then HideLockOnCorners() end
+    end
+
+    local function ClearLockOn()
+        lockOnActive = false
+        lockOnPlayer = nil
+        SetLockOnBtnUI(false)
+        HideLockOnCorners()
+    end
+
+    local function ToggleLockOn()
+        if lockOnActive then
+            ClearLockOn()
+            pcall(function()
+                WindUI:Notify({ Title = "Lock On", Content = "Đã bỏ lock", Duration = 1.5 })
+            end)
+            return
+        end
+
+        -- Ưu tiên người gần tâm màn hình / FOV aim
+        local part, plr = GetClosestTargetToMouseFOV(aimFOV or 150, aimWallCheck, aimTeamCheck, aimPart or "Head", GetScreenCenter())
+        if not plr then
+            -- fallback: gần chuột
+            part, plr = GetClosestTargetToMouseFOV(250, aimWallCheck, aimTeamCheck, aimPart or "Head", GetMouseScreenPos())
+        end
+
+        if not plr then
+            pcall(function()
+                WindUI:Notify({ Title = "Lock On", Content = "Không có target", Duration = 1.5 })
+            end)
+            return
+        end
+
+        lockOnActive = true
+        lockOnPlayer = plr
+        SetLockOnBtnUI(true)
+        pcall(function()
+            WindUI:Notify({
+                Title = "Lock On",
+                Content = "Lock: " .. plr.Name .. " [" .. tostring(lockOnMode) .. "]",
+                Duration = 2
+            })
+        end)
+    end
+
+    if LockOnBtn then
+        LockOnBtn.MouseButton1Click:Connect(function()
+            pcall(ToggleLockOn)
+        end)
+    end
+
+    -- Tự bỏ lock khi target/mình chết
+    RS.Heartbeat:Connect(function()
+        if not lockOnActive or not lockOnPlayer then return end
+        local tPlr = lockOnPlayer
+        local ok = tPlr and tPlr.Parent
+        local tChar = ok and tPlr.Character
+        local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
+        local myChar = LP.Character
+        local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+
+        if not ok or not tHum or tHum.Health <= 0 or not myHum or myHum.Health <= 0 then
+            ClearLockOn()
+        end
+    end)
+
+    P.PlayerRemoving:Connect(function(plr)
+        if lockOnPlayer == plr then ClearLockOn() end
+    end)
+
     local function ToggleTargetMode(state)
         local now = tick()
         if now - lastTargetToggleAt < 0.25 then return end
@@ -722,55 +1005,23 @@ local success, err = pcall(function()
     end)
 
     UIS.InputBegan:Connect(function(input, gameProcessed)
+        -- Timeout 5s: nếu đang chờ phím mà không bấm → hủy chờ, giữ key cũ
+        if waitingForKeybind and (tick() - waitingForKeybindSince) > 5 then
+            ClearKeybindWait()
+            RefreshKeybindTitles()
+        end
+
+        -- Đang chọn / tắt keybind
         if waitingForKeybind and input.UserInputType == Enum.UserInputType.Keyboard then
             local key = input.KeyCode
-            if key == Enum.KeyCode.Unknown or key == Enum.KeyCode.Escape then
-                waitingForKeybind = nil
-                if tpAllKeybindBtn and tpAllKeybindBtn.SetTitle then
-                    pcall(function() tpAllKeybindBtn:SetTitle("TP All Hotkey: [" .. KeyCodeToName(tpAllKeybind) .. "]") end)
-                end
-                if targetKeybindBtn and targetKeybindBtn.SetTitle then
-                    pcall(function() targetKeybindBtn:SetTitle("Target Hotkey: [" .. KeyCodeToName(targetKeybind) .. "]") end)
-                end
-                if flyKeybindBtn and flyKeybindBtn.SetTitle then
-                    pcall(function() flyKeybindBtn:SetTitle("Fly Hotkey: [" .. KeyCodeToName(flyKeybind) .. "]") end)
-                end
-                if menuKeybindBtn and menuKeybindBtn.SetTitle then
-                    pcall(function() menuKeybindBtn:SetTitle("Menu Hotkey: [" .. KeyCodeToName(menuKeybind) .. "]") end)
-                end
+            local which = waitingForKeybind
+            if key == Enum.KeyCode.Escape or key == Enum.KeyCode.Unknown then
+                AssignKeybind(which, nil)
+                WindUI:Notify({ Title = "Q HUB", Content = tostring(which) .. " key: OFF", Duration = 2 })
                 return
             end
-
-            local name = key.Name
-            if waitingForKeybind == "tpall" then
-                tpAllKeybind = key
-                if tpAllKeybindBtn and tpAllKeybindBtn.SetTitle then
-                    pcall(function() tpAllKeybindBtn:SetTitle("TP All Hotkey: [" .. name .. "]") end)
-                end
-                WindUI:Notify({ Title = "Q HUB", Content = "TP All → [" .. name .. "]", Duration = 2 })
-            elseif waitingForKeybind == "target" then
-                targetKeybind = key
-                if targetKeybindBtn and targetKeybindBtn.SetTitle then
-                    pcall(function() targetKeybindBtn:SetTitle("Target Hotkey: [" .. name .. "]") end)
-                end
-                WindUI:Notify({ Title = "Q HUB", Content = "Target → [" .. name .. "]", Duration = 2 })
-            elseif waitingForKeybind == "fly" then
-                flyKeybind = key
-                if flyKeybindBtn and flyKeybindBtn.SetTitle then
-                    pcall(function() flyKeybindBtn:SetTitle("Fly Hotkey: [" .. name .. "]") end)
-                end
-                WindUI:Notify({ Title = "Q HUB", Content = "Fly → [" .. name .. "]", Duration = 2 })
-            elseif waitingForKeybind == "menu" then
-                menuKeybind = key
-                if menuKeybindBtn and menuKeybindBtn.SetTitle then
-                    pcall(function() menuKeybindBtn:SetTitle("Menu Hotkey: [" .. name .. "]") end)
-                end
-                pcall(function()
-                    if Window.SetToggleKey then Window:SetToggleKey(key) end
-                end)
-                WindUI:Notify({ Title = "Q HUB", Content = "Menu → [" .. name .. "]", Duration = 2 })
-            end
-            waitingForKeybind = nil
+            AssignKeybind(which, key)
+            WindUI:Notify({ Title = "Q HUB", Content = tostring(which) .. " → [" .. key.Name .. "]", Duration = 2 })
             return
         end
 
@@ -799,8 +1050,15 @@ local success, err = pcall(function()
         local oldIndex = rawMeta.__index
         setreadonly(rawMeta, false)
         rawMeta.__index = newcclosure(function(self, key)
-            if not checkcaller() and silentAimEnabled and self == Mouse then
-                local targetPart, _ = GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, GetScreenCenter())
+            if not checkcaller() and (silentAimEnabled or (lockOnActive and lockOnMode == "Silent")) and self == Mouse then
+                local targetPart = nil
+                if lockOnActive and lockOnPlayer and lockOnPlayer.Character then
+                    targetPart = lockOnPlayer.Character:FindFirstChild(aimPart or "Head")
+                        or lockOnPlayer.Character:FindFirstChild("HumanoidRootPart")
+                end
+                if not targetPart then
+                    targetPart = select(1, GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, GetScreenCenter()))
+                end
                 if targetPart then
                     local k = key:lower()
                     if k == "hit" then return targetPart.CFrame
@@ -829,18 +1087,127 @@ local success, err = pcall(function()
     -- INFO TAB (gọn)
     Tabs.Info:Paragraph({
         Title = "Q HUB",
-        Desc = "Hotkey List:\n• [LeftCtrl] Toggle Menu\n• [F] Fly Mode\n• [R] Target Mode\n• [T] TP All Mode"
+        Desc = "Hotkey:\n• [LeftCtrl] Menu · [F] Fly · [R] Target · [T] TP All · [Q] Lock On\n• Đổi phím rồi ESC = tắt đúng key đó [OFF]"
     })
+
+    local hubDestroyed = false
+    local function CleanupQHub()
+        if hubDestroyed then return end
+        hubDestroyed = true
+        pcall(function()
+            -- Tắt tính năng
+            targetModeEnabled = false
+            lockOnActive = false
+            lockOnPlayer = nil
+            speedEnabled = false
+            flyEnabled = false
+            noclipEnabled = false
+            pcall(StopTargeting)
+            pcall(ClearLockOn)
+            pcall(function()
+                if ToggleFly then ToggleFly(false) end
+            end)
+            for _, name in ipairs({"Noclip", "Behind", "Fly"}) do
+                pcall(function()
+                    if T[name] then
+                        if typeof(T[name]) == "RBXScriptConnection" then T[name]:Disconnect()
+                        elseif typeof(T[name]) ~= "string" then task.cancel(T[name]) end
+                        T[name] = nil
+                    end
+                end)
+            end
+            pcall(function() RS:UnbindFromRenderStep("QHub_TargetFollow") end)
+
+            -- Xóa Num mobile + GUI phụ
+            local function wipe(name)
+                local cg = game:GetService("CoreGui")
+                local pg = LP:FindFirstChild("PlayerGui")
+                local a = cg and cg:FindFirstChild(name)
+                local b = pg and pg:FindFirstChild(name)
+                if a then a:Destroy() end
+                if b then b:Destroy() end
+            end
+            wipe("QHubTargetMobileToggle")
+            wipe("QHubFOVCircleGui")
+            wipe("QHubESPTracers")
+            wipe("QHubLockOnCorners")
+            pcall(function() if TargetMobileGui then TargetMobileGui:Destroy() end end)
+            pcall(function() if TracerGui then TracerGui:Destroy() end end)
+            pcall(function() if LockOnCornerGui then LockOnCornerGui:Destroy() end end)
+            pcall(function() if FOVCircle then FOVCircle:Remove() end end)
+            pcall(function() if TargetFOVCircle then TargetFOVCircle:Remove() end end)
+
+            -- Xóa window WindUI nếu còn
+            pcall(function()
+                if Window and Window.Destroy then Window:Destroy() end
+            end)
+            pcall(function()
+                if Window and Window.Close then Window:Close() end
+            end)
+        end)
+        pcall(function()
+            WindUI:Notify({ Title = "Q HUB", Content = "Đã xóa Hub + Num", Duration = 2 })
+        end)
+    end
+
+    Tabs.Info:Button({
+        Title = "Xóa Hub (Unload)",
+        Desc = "Xóa menu + toàn bộ Num mobile",
+        Callback = function()
+            CleanupQHub()
+        end
+    })
+
+    -- Khi Window bị destroy → xóa Num theo
+    pcall(function()
+        if Window.OnDestroy then
+            Window:OnDestroy(CleanupQHub)
+        elseif typeof(Window) == "table" and Window.Destroy then
+            local oldDestroy = Window.Destroy
+            Window.Destroy = function(...)
+                CleanupQHub()
+                return oldDestroy(Window, ...)
+            end
+        end
+    end)
+
+    -- Theo dõi GUI WindUI biến mất
+    task.spawn(function()
+        local cg = game:GetService("CoreGui")
+        local conn
+        conn = cg.ChildRemoved:Connect(function(child)
+            if hubDestroyed then
+                pcall(function() conn:Disconnect() end)
+                return
+            end
+            local n = string.lower(tostring(child.Name))
+            if n:find("wind") or n:find("qhub") or n:find("q hub") then
+                -- Nếu mobile num còn mà hub mất → dọn
+                task.defer(function()
+                    if hubDestroyed then return end
+                    local stillHub = false
+                    for _, c in ipairs(cg:GetChildren()) do
+                        local cn = string.lower(c.Name)
+                        if cn:find("wind") and not cn:find("targetmobile") then
+                            stillHub = true
+                            break
+                        end
+                    end
+                    -- Không đoán mù; chỉ dọn khi user bấm Unload hoặc Window:Destroy
+                end)
+            end
+        end)
+    end)
 
     menuKeybindBtn = Tabs.Info:Button({
         Title = "Menu Hotkey: [LeftControl]",
-        Desc = "Bấm để đổi phím mở menu",
+        Desc = "Bấm → chọn phím · ESC = tắt key này",
         Callback = function()
-            waitingForKeybind = "menu"
+            BeginKeybindWait("menu")
             if menuKeybindBtn and menuKeybindBtn.SetTitle then
                 pcall(function() menuKeybindBtn:SetTitle("Menu Hotkey: [ ... ]") end)
             end
-            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới để mở menu...", Duration = 2 })
+            WindUI:Notify({ Title = "Q HUB", Content = "Phím mới hoặc ESC để OFF...", Duration = 2 })
         end
     })
 
@@ -856,6 +1223,41 @@ local success, err = pcall(function()
         Value = false,
         Callback = function(v) silentAimEnabled = v end
     })
+
+    -- LOCK ON SETTINGS
+    Tabs.Aim:Dropdown({
+        Title = "Lock On Mode",
+        Desc = "Aim = cam quay · Silent = người quay",
+        Values = {"Aim", "Silent"},
+        Value = "Aim",
+        Callback = function(v)
+            if type(v) == "table" then v = v[1] or v.Value or "Aim" end
+            lockOnMode = tostring(v or "Aim")
+            if lockOnMode ~= "Aim" and lockOnMode ~= "Silent" then lockOnMode = "Aim" end
+        end
+    })
+
+    Tabs.Aim:Toggle({
+        Title = "Show Lock On Button",
+        Desc = "Hiện nút LOCK mobile",
+        Value = true,
+        Callback = function(state)
+            if LockOnBtn then LockOnBtn.Visible = state end
+        end
+    })
+
+    lockOnKeybindBtn = Tabs.Aim:Button({
+        Title = "Lock On Hotkey: [Q]",
+        Desc = "Bấm để đổi phím Lock On (PC)",
+        Callback = function()
+            BeginKeybindWait("lockon")
+            if lockOnKeybindBtn and lockOnKeybindBtn.SetTitle then
+                pcall(function() lockOnKeybindBtn:SetTitle("Lock On Hotkey: [ ... ]") end)
+            end
+            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới / ESC=OFF (5s tự hủy)", Duration = 2 })
+        end
+    })
+
     Tabs.Aim:Toggle({
         Title = "Draw Aim FOV",
         Value = false,
@@ -886,7 +1288,7 @@ local success, err = pcall(function()
     Tabs.Aim:Slider({
         Title = "FOV Size",
         Step = 1,
-        Value = { Min = 50, Max = 500, Default = 150 },
+        Value = { Min = 50, Max = 1800, Default = 150 },
         Callback = function(v) aimFOV = v end
     })
 
@@ -922,14 +1324,38 @@ local success, err = pcall(function()
             if TargetGuiCircle then TargetGuiCircle.Visible = false end
         end
 
-        if aimLockEnabled then
-            local target, _ = GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, aimFovPos)
-            if target then Cam.CFrame = Cam.CFrame:Lerp(CFrame.new(Cam.CFrame.Position, target.Position), aimSmoothness) end
+        -- Lock On: cập nhật khung 4 góc
+        if lockOnActive and lockOnPlayer then
+            UpdateLockOnCorners(lockOnPlayer)
+        else
+            HideLockOnCorners()
         end
 
-        -- Silent Aim: nhân vật tự quay về target, camera không quay
-        if silentAimEnabled then
-            local targetPart, _ = GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, aimFovPos)
+        -- Aim Lock (hoặc Lock On mode Aim)
+        if aimLockEnabled or (lockOnActive and lockOnMode == "Aim") then
+            local target = nil
+            if lockOnActive and lockOnMode == "Aim" and lockOnPlayer and lockOnPlayer.Character then
+                target = lockOnPlayer.Character:FindFirstChild(aimPart or "Head")
+                    or lockOnPlayer.Character:FindFirstChild("HumanoidRootPart")
+            end
+            if not target and aimLockEnabled then
+                target = select(1, GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, aimFovPos))
+            end
+            if target then
+                Cam.CFrame = Cam.CFrame:Lerp(CFrame.new(Cam.CFrame.Position, target.Position), aimSmoothness)
+            end
+        end
+
+        -- Silent Aim / Lock On Silent: nhân vật tự quay, camera không quay
+        if silentAimEnabled or (lockOnActive and lockOnMode == "Silent") then
+            local targetPart = nil
+            if lockOnActive and lockOnMode == "Silent" and lockOnPlayer and lockOnPlayer.Character then
+                targetPart = lockOnPlayer.Character:FindFirstChild(aimPart or "Head")
+                    or lockOnPlayer.Character:FindFirstChild("HumanoidRootPart")
+            end
+            if not targetPart and silentAimEnabled then
+                targetPart = select(1, GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, aimFovPos))
+            end
             if targetPart then
                 local char = LP.Character
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -1251,11 +1677,11 @@ local success, err = pcall(function()
         Title = "TP All Hotkey: [" .. KeyCodeToName(tpAllKeybind) .. "]",
         Desc = "Bấm để đổi phím",
         Callback = function()
-            waitingForKeybind = "tpall"
+            BeginKeybindWait("tpall")
             if tpAllKeybindBtn and tpAllKeybindBtn.SetTitle then
                 pcall(function() tpAllKeybindBtn:SetTitle("TP All Hotkey: [ ... ]") end)
             end
-            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới cho TP All...", Duration = 2 })
+            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới / ESC=OFF (5s tự hủy)", Duration = 2 })
         end
     })
 
@@ -1282,11 +1708,11 @@ local success, err = pcall(function()
         Title = "Target Hotkey: [" .. KeyCodeToName(targetKeybind) .. "]",
         Desc = "Bấm để đổi phím",
         Callback = function()
-            waitingForKeybind = "target"
+            BeginKeybindWait("target")
             if targetKeybindBtn and targetKeybindBtn.SetTitle then
                 pcall(function() targetKeybindBtn:SetTitle("Target Hotkey: [ ... ]") end)
             end
-            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới cho Target...", Duration = 2 })
+            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới / ESC=OFF (5s tự hủy)", Duration = 2 })
         end
     })
 
@@ -1703,76 +2129,115 @@ local success, err = pcall(function()
         Callback = function(v) espTeamCheck = v UpdateESPStates() end
     })
 
-    -- FLY
+    -- FLY (CFrame · mobile + PC)
+    local function CleanFlyParts(hrp, hum)
+        pcall(function()
+            StopT("Fly")
+            if hrp then
+                for _, n in ipairs({"QHub_FlyGyro", "QHub_FlyVel", "QHub_FlyLV", "QHub_FlyAO"}) do
+                    local o = hrp:FindFirstChild(n)
+                    if o then o:Destroy() end
+                end
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
+            if hum then
+                hum.PlatformStand = false
+            end
+        end)
+    end
+
     local function ToggleFly(state)
         if state == nil then state = not flyEnabled end
-        flyEnabled = state
-        SyncFlyUI(flyEnabled)
+        state = state and true or false
+
+        -- Tránh gọi chồng khi UI sync
+        if state == flyEnabled and T.Fly then
+            SyncFlyUI(flyEnabled)
+            return
+        end
 
         local char = LP.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-        if flyEnabled and hrp and hum then
-            hum.PlatformStand = true
+        -- Luôn dọn trước
+        CleanFlyParts(hrp, hum)
 
-            local bg = Instance.new("BodyGyro")
-            bg.Name = "QHub_FlyGyro"
-            bg.P = 9e4
-            bg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
-            bg.cframe = hrp.CFrame
-            bg.Parent = hrp
+        flyEnabled = state
+        SyncFlyUI(flyEnabled)
 
-            local bv = Instance.new("BodyVelocity")
-            bv.Name = "QHub_FlyVel"
-            bv.velocity = Vector3.zero
-            bv.maxForce = Vector3.new(9e9, 9e9, 9e9)
-            bv.Parent = hrp
+        if not flyEnabled then return end
+        if not hrp or not hum then
+            flyEnabled = false
+            SyncFlyUI(false)
+            return
+        end
 
-            T.Fly = RS.RenderStepped:Connect(function()
-                if not flyEnabled or not hrp or not hrp.Parent then
-                    StopT("Fly")
-                    if bg then bg:Destroy() end
-                    if bv then bv:Destroy() end
-                    if hum then hum.PlatformStand = false end
-                    return
-                end
+        hum.PlatformStand = true
 
-                bg.cframe = Cam.CFrame
-                local moveVector = Vector3.zero
-                local camCF = Cam.CFrame
+        T.Fly = RS.RenderStepped:Connect(function(dt)
+            if not flyEnabled then return end
+            local c = LP.Character
+            local root = c and c:FindFirstChild("HumanoidRootPart")
+            local humanoid = c and c:FindFirstChildOfClass("Humanoid")
+            if not root then return end
 
-                if UIS:IsKeyDown(Enum.KeyCode.W) then moveVector = moveVector + camCF.LookVector end
-                if UIS:IsKeyDown(Enum.KeyCode.S) then moveVector = moveVector - camCF.LookVector end
-                if UIS:IsKeyDown(Enum.KeyCode.A) then moveVector = moveVector - camCF.RightVector end
-                if UIS:IsKeyDown(Enum.KeyCode.D) then moveVector = moveVector + camCF.RightVector end
+            dt = math.clamp(dt or 0.016, 0.001, 0.05)
+            local camCF = Cam.CFrame
+            local move = Vector3.zero
 
-                if hum.MoveDirection.Magnitude > 0 then
-                    moveVector = moveVector + (camCF.LookVector * (hum.MoveDirection:Dot(camCF.LookVector)))
-                    moveVector = moveVector + (camCF.RightVector * (hum.MoveDirection:Dot(camCF.RightVector)))
-                end
-
-                if moveVector.Magnitude > 0 then
-                    bv.velocity = moveVector.Unit * flySpeed
-                else
-                    bv.velocity = Vector3.zero
+            -- PC keys
+            pcall(function()
+                if UIS:IsKeyDown(Enum.KeyCode.W) then move = move + camCF.LookVector end
+                if UIS:IsKeyDown(Enum.KeyCode.S) then move = move - camCF.LookVector end
+                if UIS:IsKeyDown(Enum.KeyCode.A) then move = move - camCF.RightVector end
+                if UIS:IsKeyDown(Enum.KeyCode.D) then move = move + camCF.RightVector end
+                if UIS:IsKeyDown(Enum.KeyCode.Space) then move = move + Vector3.new(0, 1, 0) end
+                if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.LeftShift) then
+                    move = move - Vector3.new(0, 1, 0)
                 end
             end)
-        else
-            StopT("Fly")
-            if hrp then
-                local bg = hrp:FindFirstChild("QHub_FlyGyro")
-                local bv = hrp:FindFirstChild("QHub_FlyVel")
-                if bg then bg:Destroy() end
-                if bv then bv:Destroy() end
+
+            -- Mobile joystick / MoveDirection
+            if humanoid and humanoid.MoveDirection.Magnitude > 0.05 then
+                local md = humanoid.MoveDirection
+                local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
+                local flatRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
+                if flatLook.Magnitude > 0 then flatLook = flatLook.Unit end
+                if flatRight.Magnitude > 0 then flatRight = flatRight.Unit end
+                move = move + flatLook * md.Z + flatRight * md.X
+                -- MoveDirection world space alternative
+                move = move + Vector3.new(md.X, 0, md.Z)
             end
-            if hum then hum.PlatformStand = false end
-        end
+
+            if move.Magnitude > 0.05 then
+                move = move.Unit * (flySpeed or 50) * dt
+                root.CFrame = root.CFrame + move
+            end
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            if humanoid then
+                pcall(function() humanoid.PlatformStand = true end)
+            end
+        end)
     end
 
-    -- Nút FLY mobile bấm để bật/tắt
-    FlyToggleBtn.MouseButton1Click:Connect(function()
-        pcall(ToggleFly)
+    -- Nút FLY mobile (Activated + Click)
+    local lastFlyBtnAt = 0
+    local function OnFlyBtnPress()
+        if tick() - lastFlyBtnAt < 0.25 then return end
+        lastFlyBtnAt = tick()
+        pcall(function()
+            ToggleFly(not flyEnabled)
+        end)
+    end
+    pcall(function()
+        FlyToggleBtn.Active = true
+        FlyToggleBtn.Selectable = true
+        FlyToggleBtn.ZIndex = 50
+        FlyToggleBtn.MouseButton1Click:Connect(OnFlyBtnPress)
+        FlyToggleBtn.Activated:Connect(OnFlyBtnPress)
     end)
 
     flyToggleUI = Tabs.Misc:Toggle({
@@ -1780,7 +2245,7 @@ local success, err = pcall(function()
         Value = false,
         Callback = function(state)
             if syncingFlyUI then return end
-            ToggleFly(state)
+            ToggleFly(state and true or false)
         end
     })
 
@@ -1788,11 +2253,11 @@ local success, err = pcall(function()
         Title = "Fly Hotkey: [" .. KeyCodeToName(flyKeybind) .. "]",
         Desc = "Bấm để đổi phím",
         Callback = function()
-            waitingForKeybind = "fly"
+            BeginKeybindWait("fly")
             if flyKeybindBtn and flyKeybindBtn.SetTitle then
                 pcall(function() flyKeybindBtn:SetTitle("Fly Hotkey: [ ... ]") end)
             end
-            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới cho Fly...", Duration = 2 })
+            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới / ESC=OFF (5s tự hủy)", Duration = 2 })
         end
     })
 
@@ -1954,41 +2419,72 @@ local success, err = pcall(function()
         end
     })
 
-    -- Hotkeys
-    UIS.InputBegan:Connect(function(input, gameProcessed)
-        if waitingForKeybind then return end
+    -- Hotkeys (nil = OFF) — không kẹt waiting, không chặn gameProcessed
+    UIS.InputBegan:Connect(function(input, _gameProcessed)
         if UIS:GetFocusedTextBox() then return end
         if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 
-        if input.KeyCode == menuKeybind or input.KeyCode == Enum.KeyCode.RightControl then
+        -- Tự xóa trạng thái chờ phím nếu quá 5s
+        if waitingForKeybind and (tick() - waitingForKeybindSince) > 5 then
+            ClearKeybindWait()
+            RefreshKeybindTitles()
+        end
+
+        -- Đang chờ gán phím → không kích hoạt hotkey
+        if waitingForKeybind then return end
+
+        -- Vừa gán xong 0.25s: bỏ qua 1 nhịp
+        if tick() - lastKeybindAssignAt < 0.25 then return end
+
+        local key = input.KeyCode
+
+        if KeyMatches(menuKeybind, key) then
             pcall(ToggleUI)
             return
         end
 
-        if gameProcessed then return end
-
-        if input.KeyCode == tpAllKeybind then
+        if KeyMatches(tpAllKeybind, key) then
             local newState = not tpAllEnabled
             if tpAllToggleUI and tpAllToggleUI.Set then
                 pcall(function() tpAllToggleUI:Set(newState) end)
             else
                 ToggleTPAll(newState)
             end
-        elseif input.KeyCode == targetKeybind then
+        elseif KeyMatches(targetKeybind, key) then
             pcall(ToggleTargetMode)
-        elseif input.KeyCode == flyKeybind then
+        elseif KeyMatches(flyKeybind, key) then
             local newState = not flyEnabled
             if flyToggleUI and flyToggleUI.Set then
                 pcall(function() flyToggleUI:Set(newState) end)
             else
                 ToggleFly(newState)
             end
+        elseif KeyMatches(lockOnKeybind, key) then
+            pcall(ToggleLockOn)
         end
     end)
 
     pcall(function()
         if Tabs.Info and Tabs.Info.Select then
             Tabs.Info:Select()
+        end
+    end)
+
+    -- Nếu Window biến mất (Destroy) → dọn Num
+    task.spawn(function()
+        while not hubDestroyed do
+            task.wait(1.5)
+            local alive = true
+            pcall(function()
+                if Window == nil then alive = false end
+                if typeof(Window) == "table" and Window.UI and Window.UI.Parent == nil then
+                    alive = false
+                end
+            end)
+            if not alive then
+                CleanupQHub()
+                break
+            end
         end
     end)
 
