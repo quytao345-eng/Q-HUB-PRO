@@ -2129,112 +2129,90 @@ local success, err = pcall(function()
         Callback = function(v) espTeamCheck = v UpdateESPStates() end
     })
 
-    -- FLY (CFrame · mobile + PC)
-    local function CleanFlyParts(hrp, hum)
-        pcall(function()
-            StopT("Fly")
-            if hrp then
-                for _, n in ipairs({"QHub_FlyGyro", "QHub_FlyVel", "QHub_FlyLV", "QHub_FlyAO"}) do
-                    local o = hrp:FindFirstChild(n)
-                    if o then o:Destroy() end
-                end
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-            end
-            if hum then
-                hum.PlatformStand = false
-            end
-        end)
-    end
-
+    -- FLY (kiểu cũ: BodyGyro + BodyVelocity)
     local function ToggleFly(state)
         if state == nil then state = not flyEnabled end
-        state = state and true or false
-
-        -- Tránh gọi chồng khi UI sync
-        if state == flyEnabled and T.Fly then
-            SyncFlyUI(flyEnabled)
-            return
-        end
+        flyEnabled = state
+        SyncFlyUI(flyEnabled)
 
         local char = LP.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-        -- Luôn dọn trước
-        CleanFlyParts(hrp, hum)
-
-        flyEnabled = state
-        SyncFlyUI(flyEnabled)
-
-        if not flyEnabled then return end
-        if not hrp or not hum then
-            flyEnabled = false
-            SyncFlyUI(false)
-            return
-        end
-
-        hum.PlatformStand = true
-
-        T.Fly = RS.RenderStepped:Connect(function(dt)
-            if not flyEnabled then return end
-            local c = LP.Character
-            local root = c and c:FindFirstChild("HumanoidRootPart")
-            local humanoid = c and c:FindFirstChildOfClass("Humanoid")
-            if not root then return end
-
-            dt = math.clamp(dt or 0.016, 0.001, 0.05)
-            local camCF = Cam.CFrame
-            local move = Vector3.zero
-
-            -- PC keys
+        if flyEnabled and hrp and hum then
             pcall(function()
-                if UIS:IsKeyDown(Enum.KeyCode.W) then move = move + camCF.LookVector end
-                if UIS:IsKeyDown(Enum.KeyCode.S) then move = move - camCF.LookVector end
-                if UIS:IsKeyDown(Enum.KeyCode.A) then move = move - camCF.RightVector end
-                if UIS:IsKeyDown(Enum.KeyCode.D) then move = move + camCF.RightVector end
-                if UIS:IsKeyDown(Enum.KeyCode.Space) then move = move + Vector3.new(0, 1, 0) end
-                if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.LeftShift) then
-                    move = move - Vector3.new(0, 1, 0)
+                StopT("Fly")
+                for _, n in ipairs({"QHub_FlyGyro", "QHub_FlyVel"}) do
+                    local o = hrp:FindFirstChild(n)
+                    if o then o:Destroy() end
                 end
             end)
 
-            -- Mobile joystick / MoveDirection
-            if humanoid and humanoid.MoveDirection.Magnitude > 0.05 then
-                local md = humanoid.MoveDirection
-                local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
-                local flatRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
-                if flatLook.Magnitude > 0 then flatLook = flatLook.Unit end
-                if flatRight.Magnitude > 0 then flatRight = flatRight.Unit end
-                move = move + flatLook * md.Z + flatRight * md.X
-                -- MoveDirection world space alternative
-                move = move + Vector3.new(md.X, 0, md.Z)
-            end
+            hum.PlatformStand = true
 
-            if move.Magnitude > 0.05 then
-                move = move.Unit * (flySpeed or 50) * dt
-                root.CFrame = root.CFrame + move
+            local bg = Instance.new("BodyGyro")
+            bg.Name = "QHub_FlyGyro"
+            bg.P = 9e4
+            bg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
+            bg.cframe = hrp.CFrame
+            bg.Parent = hrp
+
+            local bv = Instance.new("BodyVelocity")
+            bv.Name = "QHub_FlyVel"
+            bv.velocity = Vector3.zero
+            bv.maxForce = Vector3.new(9e9, 9e9, 9e9)
+            bv.Parent = hrp
+
+            T.Fly = RS.RenderStepped:Connect(function()
+                if not flyEnabled or not hrp or not hrp.Parent then
+                    StopT("Fly")
+                    if bg then bg:Destroy() end
+                    if bv then bv:Destroy() end
+                    if hum then hum.PlatformStand = false end
+                    return
+                end
+
+                bg.cframe = Cam.CFrame
+                local moveVector = Vector3.zero
+                local camCF = Cam.CFrame
+
+                if UIS:IsKeyDown(Enum.KeyCode.W) then moveVector = moveVector + camCF.LookVector end
+                if UIS:IsKeyDown(Enum.KeyCode.S) then moveVector = moveVector - camCF.LookVector end
+                if UIS:IsKeyDown(Enum.KeyCode.A) then moveVector = moveVector - camCF.RightVector end
+                if UIS:IsKeyDown(Enum.KeyCode.D) then moveVector = moveVector + camCF.RightVector end
+                if UIS:IsKeyDown(Enum.KeyCode.Space) then moveVector = moveVector + Vector3.new(0, 1, 0) end
+                if UIS:IsKeyDown(Enum.KeyCode.LeftShift) then moveVector = moveVector - Vector3.new(0, 1, 0) end
+
+                if hum.MoveDirection.Magnitude > 0 then
+                    moveVector = moveVector + hum.MoveDirection
+                end
+
+                if moveVector.Magnitude > 0 then
+                    bv.velocity = moveVector.Unit * flySpeed
+                else
+                    bv.velocity = Vector3.zero
+                end
+            end)
+        else
+            StopT("Fly")
+            if hrp then
+                local bg = hrp:FindFirstChild("QHub_FlyGyro")
+                local bv = hrp:FindFirstChild("QHub_FlyVel")
+                if bg then bg:Destroy() end
+                if bv then bv:Destroy() end
             end
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-            if humanoid then
-                pcall(function() humanoid.PlatformStand = true end)
-            end
-        end)
+            if hum then hum.PlatformStand = false end
+        end
     end
 
-    -- Nút FLY mobile (Activated + Click)
     local lastFlyBtnAt = 0
     local function OnFlyBtnPress()
         if tick() - lastFlyBtnAt < 0.25 then return end
         lastFlyBtnAt = tick()
-        pcall(function()
-            ToggleFly(not flyEnabled)
-        end)
+        pcall(function() ToggleFly() end)
     end
     pcall(function()
         FlyToggleBtn.Active = true
-        FlyToggleBtn.Selectable = true
         FlyToggleBtn.ZIndex = 50
         FlyToggleBtn.MouseButton1Click:Connect(OnFlyBtnPress)
         FlyToggleBtn.Activated:Connect(OnFlyBtnPress)
@@ -2245,7 +2223,7 @@ local success, err = pcall(function()
         Value = false,
         Callback = function(state)
             if syncingFlyUI then return end
-            ToggleFly(state and true or false)
+            ToggleFly(state)
         end
     })
 
