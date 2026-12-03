@@ -41,8 +41,9 @@ local success, err = pcall(function()
     local fixedPovOffset = 0 -- FOV Aim/Target nằm giữa con chuột
     local spinAngle = 0
     local spinSpeed = 2.2
-    local autoViewSpecial = true
+    local autoViewSpecial = true -- luôn bật cho Under/Spin
     local tpAllDelay = 0.0001
+    local tpAllPositionMode = "Behind" -- Behind | Side | Inside
 
     -- NUM UI CONTROLS
     local numScale = 1
@@ -297,7 +298,7 @@ local success, err = pcall(function()
     TargetToggleBtn.TextSize = 15
     TargetToggleBtn.Active = true
     TargetToggleBtn.BorderSizePixel = 0
-    Instance.new("UICorner", TargetToggleBtn).CornerRadius = UDim.new(0.5, 0)
+    Instance.new("UICorner", TargetToggleBtn).CornerRadius = UDim.new(0, 6) -- hình vuông
 
     local ModeTargetBtn = Instance.new("TextButton")
     ModeTargetBtn.Name = "ModeTargetBtn"
@@ -342,7 +343,7 @@ local success, err = pcall(function()
     FlyToggleBtn.Active = true
     FlyToggleBtn.BorderSizePixel = 0
     FlyToggleBtn.Visible = true
-    Instance.new("UICorner", FlyToggleBtn).CornerRadius = UDim.new(0.5, 0)
+    Instance.new("UICorner", FlyToggleBtn).CornerRadius = UDim.new(0, 6) -- hình vuông
 
     -- LOCK ON BUTTON (mobile)
     LockOnBtn = Instance.new("TextButton")
@@ -350,7 +351,7 @@ local success, err = pcall(function()
     LockOnBtn.Parent = TargetMobileGui
     LockOnBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
     LockOnBtn.Position = UDim2.new(0.05, 0, 0.52, 0)
-    LockOnBtn.Size = UDim2.new(0, 50, 0, 45)
+    LockOnBtn.Size = UDim2.new(0, 45, 0, 45)
     LockOnBtn.Font = Enum.Font.SourceSansBold
     LockOnBtn.Text = "LOCK"
     LockOnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -358,7 +359,7 @@ local success, err = pcall(function()
     LockOnBtn.Active = true
     LockOnBtn.BorderSizePixel = 0
     LockOnBtn.Visible = true
-    Instance.new("UICorner", LockOnBtn).CornerRadius = UDim.new(0.5, 0)
+    Instance.new("UICorner", LockOnBtn).CornerRadius = UDim.new(0, 6) -- hình vuông
 
     -- Lưu base size để scale
     local baseSizes = {
@@ -366,7 +367,7 @@ local success, err = pcall(function()
         [ModeTargetBtn] = UDim2.new(0, 55, 0, 25),
         [NumTargetBox] = UDim2.new(0, 55, 0, 28),
         [FlyToggleBtn] = UDim2.new(0, 45, 0, 45),
-        [LockOnBtn] = UDim2.new(0, 50, 0, 45),
+        [LockOnBtn] = UDim2.new(0, 45, 0, 45),
     }
     local baseTextSizes = {
         [TargetToggleBtn] = 15,
@@ -1158,6 +1159,116 @@ local success, err = pcall(function()
         end
     })
 
+    -- UI Size (WindUI window scale)
+    local function ApplyUIScale(scale)
+        scale = math.clamp(tonumber(scale) or 1, 0.6, 1.6)
+        pcall(function()
+            if Window.SetScale then Window:SetScale(scale) end
+        end)
+        pcall(function()
+            local cg = game:GetService("CoreGui")
+            for _, gui in ipairs(cg:GetChildren()) do
+                local n = string.lower(tostring(gui.Name))
+                if gui:IsA("ScreenGui") and (n:find("wind") or n:find("qhub") or n:find("q hub")) then
+                    local us = gui:FindFirstChildOfClass("UIScale")
+                    if not us then
+                        us = Instance.new("UIScale")
+                        us.Parent = gui
+                    end
+                    us.Scale = scale
+                end
+            end
+        end)
+    end
+
+    Tabs.Info:Slider({
+        Title = "UI Size",
+        Desc = "Độ to menu (0.6 - 1.6)",
+        Step = 0.05,
+        Value = { Min = 0.6, Max = 1.6, Default = 1 },
+        Callback = function(v)
+            ApplyUIScale(v)
+        end
+    })
+
+    local function JoinServerByPlayerCount(preferFew)
+        local ok, err = pcall(function()
+            local HttpService = game:GetService("HttpService")
+            local TeleportService = game:GetService("TeleportService")
+            local placeId = game.PlaceId
+            local cursor = ""
+            local best = nil
+            local sortOrder = preferFew and "Asc" or "Desc"
+            for _ = 1, 5 do
+                local url = string.format(
+                    "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&excludeFullGames=true&limit=100%s",
+                    placeId,
+                    sortOrder,
+                    cursor ~= "" and ("&cursor=" .. HttpService:UrlEncode(cursor)) or ""
+                )
+                local body
+                if syn and syn.request then
+                    body = syn.request({ Url = url, Method = "GET" }).Body
+                elseif request then
+                    body = request({ Url = url, Method = "GET" }).Body
+                elseif http_request then
+                    body = http_request({ Url = url, Method = "GET" }).Body
+                else
+                    body = game:HttpGet(url)
+                end
+                local data = HttpService:JSONDecode(body)
+                if data and data.data then
+                    for _, server in ipairs(data.data) do
+                        local playing = tonumber(server.playing) or 0
+                        local maxPlayers = tonumber(server.maxPlayers) or 0
+                        local id = server.id
+                        if id and id ~= game.JobId and playing < maxPlayers then
+                            if preferFew then
+                                if not best or playing < best.playing then
+                                    best = { id = id, playing = playing }
+                                end
+                            else
+                                if not best or playing > best.playing then
+                                    best = { id = id, playing = playing }
+                                end
+                            end
+                        end
+                    end
+                    cursor = data.nextPageCursor or ""
+                    if cursor == "" then break end
+                else
+                    break
+                end
+            end
+            if best then
+                WindUI:Notify({
+                    Title = "Server",
+                    Content = (preferFew and "Ít người: " or "Nhiều người: ") .. tostring(best.playing) .. " · joining...",
+                    Duration = 3
+                })
+                TeleportService:TeleportToPlaceInstance(placeId, best.id, LP)
+            else
+                WindUI:Notify({ Title = "Server", Content = "Không tìm thấy server", Duration = 3 })
+            end
+        end)
+        if not ok then
+            WindUI:Notify({ Title = "Server", Content = "Lỗi: " .. tostring(err), Duration = 3 })
+        end
+    end
+
+    Tabs.Info:Button({
+        Title = "Join Server Ít Người",
+        Callback = function()
+            task.spawn(function() JoinServerByPlayerCount(true) end)
+        end
+    })
+    Tabs.Info:Button({
+        Title = "Join Server Nhiều Người",
+        Callback = function()
+            task.spawn(function() JoinServerByPlayerCount(false) end)
+        end
+    })
+
     -- Khi Window bị destroy → xóa Num theo
     pcall(function()
         if Window.OnDestroy then
@@ -1346,14 +1457,13 @@ local success, err = pcall(function()
             end
         end
 
-        -- Silent Aim / Lock On Silent: nhân vật tự quay, camera không quay
-        if silentAimEnabled or (lockOnActive and lockOnMode == "Silent") then
+        -- Body lock: Lock On bật → nhân vật luôn quay về target (đổi Aim/Silent vẫn giữ)
+        do
             local targetPart = nil
-            if lockOnActive and lockOnMode == "Silent" and lockOnPlayer and lockOnPlayer.Character then
+            if lockOnActive and lockOnPlayer and lockOnPlayer.Character then
                 targetPart = lockOnPlayer.Character:FindFirstChild(aimPart or "Head")
                     or lockOnPlayer.Character:FindFirstChild("HumanoidRootPart")
-            end
-            if not targetPart and silentAimEnabled then
+            elseif silentAimEnabled then
                 targetPart = select(1, GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, aimFovPos))
             end
             if targetPart then
@@ -1631,7 +1741,15 @@ local success, err = pcall(function()
                             isSkyFalling = false
                             for _, targetHrp in ipairs(alivePlayers) do
                                 if targetHrp and targetHrp.Parent and tpAllEnabled then
-                                    myHrp.CFrame = (targetHrp.CFrame * CFrame.new(0, -3.5, 0)) * CFrame.Angles(math.rad(90), 0, 0)
+                                    local offset
+                                    if tpAllPositionMode == "Side" then
+                                        offset = CFrame.new(2.2, 0, 0)
+                                    elseif tpAllPositionMode == "Inside" then
+                                        offset = CFrame.new(0, 0, 0.35)
+                                    else
+                                        offset = CFrame.new(0, 0, 2.2) -- sau lưng
+                                    end
+                                    myHrp.CFrame = targetHrp.CFrame * offset
                                     myHrp.AssemblyLinearVelocity = Vector3.zero
                                     task.wait(math.max(0, tpAllDelay))
                                 end
@@ -1653,10 +1771,23 @@ local success, err = pcall(function()
     end
 
     tpAllToggleUI = Tabs.TP:Toggle({
-        Title = "TP All Under Feet 90°",
-        Desc = "Delay mặc định 0.0001s",
+        Title = "TP All",
+        Desc = "Sau lưng / kế bên / trong người",
         Value = false,
         Callback = function(state) ToggleTPAll(state) end
+    })
+
+    Tabs.TP:Dropdown({
+        Title = "TP Position",
+        Values = {"Behind", "Side", "Inside"},
+        Value = "Behind",
+        Callback = function(v)
+            if type(v) == "table" then v = v[1] or "Behind" end
+            tpAllPositionMode = tostring(v or "Behind")
+            if tpAllPositionMode ~= "Behind" and tpAllPositionMode ~= "Side" and tpAllPositionMode ~= "Inside" then
+                tpAllPositionMode = "Behind"
+            end
+        end
     })
 
     Tabs.TP:Input({
@@ -1726,19 +1857,7 @@ local success, err = pcall(function()
         end
     })
 
-    Tabs.Target:Toggle({
-        Title = "Auto View (Under/Spin)",
-        Desc = "Tự nhìn target khi Under hoặc Spin",
-        Value = true,
-        Callback = function(state)
-            autoViewSpecial = state
-            if not state then
-                ResetCamToSelf()
-            else
-                UpdateTargetView()
-            end
-        end
-    })
+    -- Auto View: luôn bật cho Under/Spin (đã bỏ toggle)
 
     Tabs.Target:Input({
         Title = "Spin Speed",
@@ -2009,6 +2128,21 @@ local success, err = pcall(function()
 
     local function UpdateESPStates()
         for plr, data in pairs(ESPData) do
+            if espHighlight and plr.Character and (not data.hl or not data.hl.Parent) then
+                pcall(function()
+                    if data.hl then data.hl:Destroy() end
+                    local hl = Instance.new("Highlight")
+                    hl.Name = "QHub_Highlight"
+                    hl.FillTransparency = 0.55
+                    hl.FillColor = Color3.fromRGB(255, 45, 85)
+                    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    hl.OutlineTransparency = 0
+                    hl.Enabled = true
+                    hl.Adornee = plr.Character
+                    hl.Parent = plr.Character
+                    data.hl = hl
+                end)
+            end
             if data.hl then data.hl.Enabled = espHighlight end
             if data.bb then data.bb.Enabled = (espName or espDistance) end
             if data.boxBb then data.boxBb.Enabled = espBox end
@@ -2019,6 +2153,15 @@ local success, err = pcall(function()
         end
         if TracerGui then TracerGui.Enabled = true end
     end
+
+    task.spawn(function()
+        while true do
+            task.wait(1.5)
+            if espHighlight then
+                pcall(UpdateESPStates)
+            end
+        end
+    end)
 
     local function UpdateTracerLine(frame, from, to)
         local dx = to.X - from.X
