@@ -34,8 +34,9 @@ local success, err = pcall(function()
     local fixedPovOffset = 0 -- FOV Aim/Target nằm giữa con chuột
     local spinAngle = 0
     local spinSpeed = 2.2
-    local autoViewSpecial = true
+    local autoViewSpecial = true -- luôn bật cho Under/Spin (không còn toggle)
     local tpAllDelay = 0.0001
+    local tpAllPositionMode = "Behind" -- Behind | Side | Inside
 
     -- NUM UI CONTROLS
     local numScale = 1
@@ -1144,6 +1145,123 @@ local success, err = pcall(function()
         end
     })
 
+    -- UI Size
+    local uiScaleValue = 1
+    local function ApplyUIScale(scale)
+        scale = math.clamp(tonumber(scale) or 1, 0.6, 1.6)
+        uiScaleValue = scale
+        pcall(function()
+            if Window.SetScale then Window:SetScale(scale) return end
+        end)
+        pcall(function()
+            local cg = game:GetService("CoreGui")
+            for _, gui in ipairs(cg:GetChildren()) do
+                local n = string.lower(tostring(gui.Name))
+                if gui:IsA("ScreenGui") and (n:find("ez") or n:find("qhub") or n:find("q hub")) then
+                    local us = gui:FindFirstChildOfClass("UIScale")
+                    if not us then
+                        us = Instance.new("UIScale")
+                        us.Parent = gui
+                    end
+                    us.Scale = scale
+                end
+            end
+        end)
+        pcall(function()
+            if typeof(Window) == "table" and Window.ScreenGui then
+                local gui = Window.ScreenGui
+                local us = gui:FindFirstChildOfClass("UIScale")
+                if not us then us = Instance.new("UIScale"); us.Parent = gui end
+                us.Scale = scale
+            end
+        end)
+    end
+
+    Tabs.Info:AddSlider({
+        Text = "UI Size",
+        Min = 0.6,
+        Max = 1.6,
+        Default = 1,
+        Callback = function(v)
+            ApplyUIScale(v)
+        end
+    })
+
+    -- Join server ít / nhiều người
+    local function JoinServerByPlayerCount(preferFew)
+        local ok, err = pcall(function()
+            local HttpService = game:GetService("HttpService")
+            local TeleportService = game:GetService("TeleportService")
+            local placeId = game.PlaceId
+            local cursor = ""
+            local best = nil
+            local sortOrder = preferFew and "Asc" or "Desc"
+            for _ = 1, 5 do
+                local url = string.format(
+                    "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&excludeFullGames=true&limit=100%s",
+                    placeId,
+                    sortOrder,
+                    cursor ~= "" and ("&cursor=" .. HttpService:UrlEncode(cursor)) or ""
+                )
+                local body
+                if syn and syn.request then
+                    body = syn.request({ Url = url, Method = "GET" }).Body
+                elseif request then
+                    body = request({ Url = url, Method = "GET" }).Body
+                elseif http_request then
+                    body = http_request({ Url = url, Method = "GET" }).Body
+                else
+                    body = game:HttpGet(url)
+                end
+                local data = HttpService:JSONDecode(body)
+                if data and data.data then
+                    for _, server in ipairs(data.data) do
+                        local playing = tonumber(server.playing) or 0
+                        local maxPlayers = tonumber(server.maxPlayers) or 0
+                        local id = server.id
+                        if id and id ~= game.JobId and playing < maxPlayers then
+                            if preferFew then
+                                if not best or playing < best.playing then
+                                    best = { id = id, playing = playing }
+                                end
+                            else
+                                if not best or playing > best.playing then
+                                    best = { id = id, playing = playing }
+                                end
+                            end
+                        end
+                    end
+                    cursor = data.nextPageCursor or ""
+                    if cursor == "" then break end
+                else
+                    break
+                end
+            end
+            if best then
+                Notify("Server", (preferFew and "Ít người: " or "Nhiều người: ") .. tostring(best.playing) .. " · joining...", 3)
+                TeleportService:TeleportToPlaceInstance(placeId, best.id, LP)
+            else
+                Notify("Server", "Không tìm thấy server phù hợp", 3)
+            end
+        end)
+        if not ok then
+            Notify("Server", "Lỗi: " .. tostring(err), 3)
+        end
+    end
+
+    Tabs.Info:AddButton({
+        Text = "Join Server Ít Người",
+        Callback = function()
+            task.spawn(function() JoinServerByPlayerCount(true) end)
+        end
+    })
+    Tabs.Info:AddButton({
+        Text = "Join Server Nhiều Người",
+        Callback = function()
+            task.spawn(function() JoinServerByPlayerCount(false) end)
+        end
+    })
+
     -- Khi Window bị destroy → xóa Num theo
     pcall(function()
         if Window.OnDestroy then
@@ -1334,14 +1452,14 @@ local success, err = pcall(function()
             end
         end
 
-        -- Silent Aim / Lock On Silent: nhân vật tự quay, camera không quay
-        if silentAimEnabled or (lockOnActive and lockOnMode == "Silent") then
+        -- Body lock: khi Lock On bật → nhân vật luôn quay về người bị lock (kể cả đổi Aim/Silent)
+        -- Silent Aim thường: quay theo target gần tâm
+        do
             local targetPart = nil
-            if lockOnActive and lockOnMode == "Silent" and lockOnPlayer and lockOnPlayer.Character then
+            if lockOnActive and lockOnPlayer and lockOnPlayer.Character then
                 targetPart = lockOnPlayer.Character:FindFirstChild(aimPart or "Head")
                     or lockOnPlayer.Character:FindFirstChild("HumanoidRootPart")
-            end
-            if not targetPart and silentAimEnabled then
+            elseif silentAimEnabled then
                 targetPart = select(1, GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, aimFovPos))
             end
             if targetPart then
@@ -1619,7 +1737,15 @@ local success, err = pcall(function()
                             isSkyFalling = false
                             for _, targetHrp in ipairs(alivePlayers) do
                                 if targetHrp and targetHrp.Parent and tpAllEnabled then
-                                    myHrp.CFrame = (targetHrp.CFrame * CFrame.new(0, -3.5, 0)) * CFrame.Angles(math.rad(90), 0, 0)
+                                    local offset
+                                    if tpAllPositionMode == "Side" then
+                                        offset = CFrame.new(2.2, 0, 0) -- kế bên
+                                    elseif tpAllPositionMode == "Inside" then
+                                        offset = CFrame.new(0, 0, 0.35) -- trong người
+                                    else
+                                        offset = CFrame.new(0, 0, 2.2) -- sau lưng
+                                    end
+                                    myHrp.CFrame = targetHrp.CFrame * offset
                                     myHrp.AssemblyLinearVelocity = Vector3.zero
                                     task.wait(math.max(0, tpAllDelay))
                                 end
@@ -1641,10 +1767,23 @@ local success, err = pcall(function()
     end
 
     tpAllToggleUI = Tabs.TP:AddToggle({
-        Text = "TP All Under Feet 90°",
-        Description = "Delay mặc định 0.0001s",
+        Text = "TP All",
+        Description = "Sau lưng / kế bên / trong người",
         Default = false,
         Callback = function(state) ToggleTPAll(state) end
+    })
+
+    Tabs.TP:AddSelectBox({
+        Text = "TP Position",
+        Options = { "Behind", "Side", "Inside" },
+        Default = "Behind",
+        Callback = function(v)
+            if type(v) == "table" then v = v[1] or "Behind" end
+            tpAllPositionMode = tostring(v or "Behind")
+            if tpAllPositionMode ~= "Behind" and tpAllPositionMode ~= "Side" and tpAllPositionMode ~= "Inside" then
+                tpAllPositionMode = "Behind"
+            end
+        end
     })
 
     Tabs.TP:AddTextBox({
@@ -1714,19 +1853,66 @@ local success, err = pcall(function()
         end
     })
 
-    Tabs.Target:AddToggle({
-        Text = "Auto View (Under/Spin)",
-        Description = "Tự nhìn target khi Under hoặc Spin",
-        Default = true,
-        Callback = function(state)
-            autoViewSpecial = state
-            if not state then
-                ResetCamToSelf()
-            else
-                UpdateTargetView()
+    local TargetPlayerDropdown = nil
+    local function RefreshTargetPlayerList()
+        local list = {}
+        for _, plr in ipairs(P:GetPlayers()) do
+            if plr ~= LP then
+                table.insert(list, plr.Name)
+            end
+        end
+        if #list == 0 then list = { "No players" } end
+        pcall(function()
+            if TargetPlayerDropdown and TargetPlayerDropdown.SetOptions then
+                TargetPlayerDropdown.SetOptions(list)
+            end
+        end)
+    end
+
+    TargetPlayerDropdown = Tabs.Target:AddSelectBox({
+        Text = "Chọn Target (tên)",
+        Options = (function()
+            local list = {}
+            for _, plr in ipairs(P:GetPlayers()) do
+                if plr ~= LP then table.insert(list, plr.Name) end
+            end
+            if #list == 0 then list = { "No players" } end
+            return list
+        end)(),
+        Default = nil,
+        AllowNone = true,
+        Callback = function(name)
+            if not name or name == "No players" then return end
+            local plr = P:FindFirstChild(tostring(name))
+            if plr and plr:IsA("Player") then
+                SelectedTargetPlayer = plr
+                pcall(function()
+                    if not targetModeEnabled then
+                        ToggleTargetMode(true)
+                    else
+                        -- re-bind follow
+                        if targetModeEnabled then
+                            pcall(StopTargeting)
+                            -- restart via toggle off/on
+                            targetModeEnabled = false
+                            ToggleTargetMode(true)
+                        end
+                    end
+                end)
+                Notify("Target", "Target → " .. plr.Name, 2)
             end
         end
     })
+
+    task.spawn(function()
+        while true do
+            task.wait(2)
+            RefreshTargetPlayerList()
+        end
+    end)
+    P.PlayerAdded:Connect(function() task.defer(RefreshTargetPlayerList) end)
+    P.PlayerRemoving:Connect(function() task.defer(RefreshTargetPlayerList) end)
+
 
     Tabs.Target:AddTextBox({
         Text = "Spin Speed",
@@ -1798,7 +1984,12 @@ local success, err = pcall(function()
         pcall(function()
             if TPBlacklistDropdown and TPBlacklistDropdown.Refresh then
                 TPBlacklistDropdown:Refresh(list)
+            elseif TPBlacklistDropdown and TPBlacklistDropdown.SetOptions then
+                TPBlacklistDropdown.SetOptions(list)
             end
+        end)
+        pcall(function()
+            if RefreshTargetPlayerList then RefreshTargetPlayerList() end
         end)
     end
     P.PlayerAdded:Connect(UpdateDropdowns)
@@ -1998,6 +2189,21 @@ local success, err = pcall(function()
 
     local function UpdateESPStates()
         for plr, data in pairs(ESPData) do
+            -- auto refresh highlight nếu mất
+            if espHighlight and plr.Character and (not data.hl or not data.hl.Parent) then
+                pcall(function()
+                    if data.hl then data.hl:Destroy() end
+                    local hl = Instance.new("Highlight")
+                    hl.Name = "QHubESP_HL"
+                    hl.FillTransparency = 0.5
+                    hl.OutlineTransparency = 0
+                    hl.FillColor = Color3.fromRGB(255, 60, 60)
+                    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    hl.Adornee = plr.Character
+                    hl.Parent = plr.Character
+                    data.hl = hl
+                end)
+            end
             if data.hl then data.hl.Enabled = espHighlight end
             if data.bb then data.bb.Enabled = (espName or espDistance) end
             if data.boxBb then data.boxBb.Enabled = espBox end
@@ -2008,6 +2214,16 @@ local success, err = pcall(function()
         end
         if TracerGui then TracerGui.Enabled = true end
     end
+
+    -- auto refresh ESP highlight định kỳ
+    task.spawn(function()
+        while true do
+            task.wait(1.5)
+            if espHighlight then
+                pcall(UpdateESPStates)
+            end
+        end
+    end)
 
     local function UpdateTracerLine(frame, from, to)
         local dx = to.X - from.X
