@@ -1,22 +1,29 @@
--- Q HUB - EzUI (Optimized - No Theme)
+-- Q HUB - WindUI (Optimized - No Theme)
 local success, err = pcall(function()
-    local EzUI = loadstring(game:HttpGet("https://github.com/alfin-efendy/ez-rbx-ui/releases/latest/download/ez-rbx-ui.lua"))()
+    local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 
-    local Window = EzUI:CreateWindow({
-        Title = "Q HUB",
-        Subtitle = "by Quy",
-        Ratio = { Width = 0.42, Height = 0.58 },
-        Transparency = 0.12,
+    local Window = WindUI:CreateWindow({
+        Title = "⚡ Q HUB",
+        Author = "by Quy",
+        Icon = "zap",
+        Size = UDim2.fromOffset(560, 400),
         ToggleKey = Enum.KeyCode.LeftControl,
-        FloatingToggle = { Type = "simple", AutoHide = true },
-        Config = { Enabled = false },
+        Transparent = false,
+        Folder = "QHub",
     })
 
-    local function Notify(title, content, dur)
-        pcall(function()
-            Window:ShowSuccess({ Title = tostring(title or "Q HUB"), Message = tostring(content or ""), Duration = dur or 2 })
-        end)
-    end
+    -- OpenButton đơn giản
+    pcall(function()
+        Window:EditOpenButton({
+            Title = "Q HUB",
+            Icon = "zap",
+            CornerRadius = UDim.new(0, 14),
+            StrokeThickness = 2,
+            OnlyMobile = false,
+            Enabled = true,
+            Draggable = true,
+        })
+    end)
 
     -- SERVICES & VARIABLES
     local P, W, RS, UIS, Lighting = game:GetService("Players"), game:GetService("Workspace"), game:GetService("RunService"), game:GetService("UserInputService"), game:GetService("Lighting")
@@ -34,9 +41,8 @@ local success, err = pcall(function()
     local fixedPovOffset = 0 -- FOV Aim/Target nằm giữa con chuột
     local spinAngle = 0
     local spinSpeed = 2.2
-    local autoViewSpecial = true -- luôn bật cho Under/Spin (không còn toggle)
+    local autoViewSpecial = true
     local tpAllDelay = 0.0001
-    local tpAllPositionMode = "Behind" -- Behind | Side | Inside
 
     -- NUM UI CONTROLS
     local numScale = 1
@@ -70,20 +76,20 @@ local success, err = pcall(function()
 
     local function RefreshKeybindTitles()
         pcall(function()
-            if tpAllKeybindBtn and tpAllKeybindBtn.SetText then
-                tpAllKeybindBtn.SetText("TP All Hotkey: [" .. KeyCodeToName(tpAllKeybind) .. "]")
+            if tpAllKeybindBtn and tpAllKeybindBtn.SetTitle then
+                tpAllKeybindBtn:SetTitle("TP All Hotkey: [" .. KeyCodeToName(tpAllKeybind) .. "]")
             end
-            if targetKeybindBtn and targetKeybindBtn.SetText then
-                targetKeybindBtn.SetText("Target Hotkey: [" .. KeyCodeToName(targetKeybind) .. "]")
+            if targetKeybindBtn and targetKeybindBtn.SetTitle then
+                targetKeybindBtn:SetTitle("Target Hotkey: [" .. KeyCodeToName(targetKeybind) .. "]")
             end
-            if flyKeybindBtn and flyKeybindBtn.SetText then
-                flyKeybindBtn.SetText("Fly Hotkey: [" .. KeyCodeToName(flyKeybind) .. "]")
+            if flyKeybindBtn and flyKeybindBtn.SetTitle then
+                flyKeybindBtn:SetTitle("Fly Hotkey: [" .. KeyCodeToName(flyKeybind) .. "]")
             end
-            if menuKeybindBtn and menuKeybindBtn.SetText then
-                menuKeybindBtn.SetText("Menu Hotkey: [" .. KeyCodeToName(menuKeybind) .. "]")
+            if menuKeybindBtn and menuKeybindBtn.SetTitle then
+                menuKeybindBtn:SetTitle("Menu Hotkey: [" .. KeyCodeToName(menuKeybind) .. "]")
             end
-            if lockOnKeybindBtn and lockOnKeybindBtn.SetText then
-                lockOnKeybindBtn.SetText("Lock On Hotkey: [" .. KeyCodeToName(lockOnKeybind) .. "]")
+            if lockOnKeybindBtn and lockOnKeybindBtn.SetTitle then
+                lockOnKeybindBtn:SetTitle("Lock On Hotkey: [" .. KeyCodeToName(lockOnKeybind) .. "]")
             end
         end)
     end
@@ -113,23 +119,23 @@ local success, err = pcall(function()
         local name = (key and key.Name) or "OFF"
         if which == "tpall" then
             tpAllKeybind = key
-            if tpAllKeybindBtn and tpAllKeybindBtn.SetText then
-                pcall(function() tpAllKeybindBtn.SetText("TP All Hotkey: [" .. name .. "]") end)
+            if tpAllKeybindBtn and tpAllKeybindBtn.SetTitle then
+                pcall(function() tpAllKeybindBtn:SetTitle("TP All Hotkey: [" .. name .. "]") end)
             end
         elseif which == "target" then
             targetKeybind = key
-            if targetKeybindBtn and targetKeybindBtn.SetText then
-                pcall(function() targetKeybindBtn.SetText("Target Hotkey: [" .. name .. "]") end)
+            if targetKeybindBtn and targetKeybindBtn.SetTitle then
+                pcall(function() targetKeybindBtn:SetTitle("Target Hotkey: [" .. name .. "]") end)
             end
         elseif which == "fly" then
             flyKeybind = key
-            if flyKeybindBtn and flyKeybindBtn.SetText then
-                pcall(function() flyKeybindBtn.SetText("Fly Hotkey: [" .. name .. "]") end)
+            if flyKeybindBtn and flyKeybindBtn.SetTitle then
+                pcall(function() flyKeybindBtn:SetTitle("Fly Hotkey: [" .. name .. "]") end)
             end
         elseif which == "menu" then
             menuKeybind = key
-            if menuKeybindBtn and menuKeybindBtn.SetText then
-                pcall(function() menuKeybindBtn.SetText("Menu Hotkey: [" .. name .. "]") end)
+            if menuKeybindBtn and menuKeybindBtn.SetTitle then
+                pcall(function() menuKeybindBtn:SetTitle("Menu Hotkey: [" .. name .. "]") end)
             end
             if key then
                 pcall(function()
@@ -138,8 +144,8 @@ local success, err = pcall(function()
             end
         elseif which == "lockon" then
             lockOnKeybind = key
-            if lockOnKeybindBtn and lockOnKeybindBtn.SetText then
-                pcall(function() lockOnKeybindBtn.SetText("Lock On Hotkey: [" .. name .. "]") end)
+            if lockOnKeybindBtn and lockOnKeybindBtn.SetTitle then
+                pcall(function() lockOnKeybindBtn:SetTitle("Lock On Hotkey: [" .. name .. "]") end)
             end
         end
         lastKeybindAssignAt = tick()
@@ -265,7 +271,7 @@ local success, err = pcall(function()
 
     local function ToggleUI()
         if Window and Window.Toggle then
-            pcall(function() end)
+            Window:Toggle()
         end
     end
 
@@ -291,7 +297,7 @@ local success, err = pcall(function()
     TargetToggleBtn.TextSize = 15
     TargetToggleBtn.Active = true
     TargetToggleBtn.BorderSizePixel = 0
-    Instance.new("UICorner", TargetToggleBtn).CornerRadius = UDim.new(0, 6) -- hình vuông
+    Instance.new("UICorner", TargetToggleBtn).CornerRadius = UDim.new(0.5, 0)
 
     local ModeTargetBtn = Instance.new("TextButton")
     ModeTargetBtn.Name = "ModeTargetBtn"
@@ -336,7 +342,7 @@ local success, err = pcall(function()
     FlyToggleBtn.Active = true
     FlyToggleBtn.BorderSizePixel = 0
     FlyToggleBtn.Visible = true
-    Instance.new("UICorner", FlyToggleBtn).CornerRadius = UDim.new(0, 6) -- hình vuông
+    Instance.new("UICorner", FlyToggleBtn).CornerRadius = UDim.new(0.5, 0)
 
     -- LOCK ON BUTTON (mobile)
     LockOnBtn = Instance.new("TextButton")
@@ -344,7 +350,7 @@ local success, err = pcall(function()
     LockOnBtn.Parent = TargetMobileGui
     LockOnBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
     LockOnBtn.Position = UDim2.new(0.05, 0, 0.52, 0)
-    LockOnBtn.Size = UDim2.new(0, 45, 0, 45)
+    LockOnBtn.Size = UDim2.new(0, 50, 0, 45)
     LockOnBtn.Font = Enum.Font.SourceSansBold
     LockOnBtn.Text = "LOCK"
     LockOnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -352,7 +358,7 @@ local success, err = pcall(function()
     LockOnBtn.Active = true
     LockOnBtn.BorderSizePixel = 0
     LockOnBtn.Visible = true
-    Instance.new("UICorner", LockOnBtn).CornerRadius = UDim.new(0, 6) -- hình vuông
+    Instance.new("UICorner", LockOnBtn).CornerRadius = UDim.new(0.5, 0)
 
     -- Lưu base size để scale
     local baseSizes = {
@@ -360,7 +366,7 @@ local success, err = pcall(function()
         [ModeTargetBtn] = UDim2.new(0, 55, 0, 25),
         [NumTargetBox] = UDim2.new(0, 55, 0, 28),
         [FlyToggleBtn] = UDim2.new(0, 45, 0, 45),
-        [LockOnBtn] = UDim2.new(0, 45, 0, 45),
+        [LockOnBtn] = UDim2.new(0, 50, 0, 45),
     }
     local baseTextSizes = {
         [TargetToggleBtn] = 15,
@@ -464,7 +470,7 @@ local success, err = pcall(function()
         SetMobileFlyUI(on)
         pcall(function()
             if flyToggleUI and flyToggleUI.Set then
-                flyToggleUI.Set(on)
+                flyToggleUI:Set(on)
             end
         end)
         task.defer(function()
@@ -504,7 +510,7 @@ local success, err = pcall(function()
         SetMobileTargetUI(on)
         pcall(function()
             if ToggleTargetUIObj and ToggleTargetUIObj.Set then
-                ToggleTargetUIObj.Set(on)
+                ToggleTargetUIObj:Set(on)
             end
         end)
         task.defer(function()
@@ -691,10 +697,10 @@ local success, err = pcall(function()
         if ModeDropdownObj then
             syncingMode = true
             pcall(function()
-                if ModeDropdownObj.SetValue then
-                    ModeDropdownObj.SetValue(mode)
+                if ModeDropdownObj.Select then
+                    ModeDropdownObj:Select(mode)
                 elseif ModeDropdownObj.Set then
-                    ModeDropdownObj.Set(mode)
+                    ModeDropdownObj:Set(mode)
                 end
             end)
             task.defer(function()
@@ -904,7 +910,7 @@ local success, err = pcall(function()
         if lockOnActive then
             ClearLockOn()
             pcall(function()
-                Notify("Lock On", "Đã bỏ lock", 1.5)
+                WindUI:Notify({ Title = "Lock On", Content = "Đã bỏ lock", Duration = 1.5 })
             end)
             return
         end
@@ -918,7 +924,7 @@ local success, err = pcall(function()
 
         if not plr then
             pcall(function()
-                Notify("Lock On", "Không có target", 1.5)
+                WindUI:Notify({ Title = "Lock On", Content = "Không có target", Duration = 1.5 })
             end)
             return
         end
@@ -927,7 +933,11 @@ local success, err = pcall(function()
         lockOnPlayer = plr
         SetLockOnBtnUI(true)
         pcall(function()
-            Notify("Lock On", "Lock: " .. plr.Name .. " [" .. tostring(lockOnMode) .. "]", 2)
+            WindUI:Notify({
+                Title = "Lock On",
+                Content = "Lock: " .. plr.Name .. " [" .. tostring(lockOnMode) .. "]",
+                Duration = 2
+            })
         end)
     end
 
@@ -985,7 +995,7 @@ local success, err = pcall(function()
             pcall(StartTargetingPlayer, targetPlr)
         else
             pcall(function()
-                Notify("Target", "Chưa có target · click gần người chơi", 2)
+                WindUI:Notify({ Title = "Target", Content = "Chưa có target · click gần người chơi", Duration = 2 })
             end)
         end
     end
@@ -1007,11 +1017,11 @@ local success, err = pcall(function()
             local which = waitingForKeybind
             if key == Enum.KeyCode.Escape or key == Enum.KeyCode.Unknown then
                 AssignKeybind(which, nil)
-                Notify("Q HUB", tostring(which) .. " key: OFF", 2)
+                WindUI:Notify({ Title = "Q HUB", Content = tostring(which) .. " key: OFF", Duration = 2 })
                 return
             end
             AssignKeybind(which, key)
-            Notify("Q HUB", tostring(which) .. " → [" .. key.Name .. "]", 2)
+            WindUI:Notify({ Title = "Q HUB", Content = tostring(which) .. " → [" .. key.Name .. "]", Duration = 2 })
             return
         end
 
@@ -1065,17 +1075,20 @@ local success, err = pcall(function()
 
     -- TABS
     local Tabs = {
-        Info = Window:AddTab({ Name = "Info", Icon = "info" }),
-        Aim = Window:AddTab({ Name = "Aim", Icon = "crosshair" }),
-        TP = Window:AddTab({ Name = "TP All", Icon = "users" }),
-        Target = Window:AddTab({ Name = "Target", Icon = "target" }),
-        ESP = Window:AddTab({ Name = "ESP", Icon = "eye" }),
-        FixLag = Window:AddTab({ Name = "Fix Lag", Icon = "zap" }),
-        Misc = Window:AddTab({ Name = "Misc", Icon = "move" })
+        Info = Window:Tab({ Title = "Info", Icon = "info" }),
+        Aim = Window:Tab({ Title = "Aim", Icon = "crosshair" }),
+        TP = Window:Tab({ Title = "TP All", Icon = "user-check" }),
+        Target = Window:Tab({ Title = "Target", Icon = "target" }),
+        ESP = Window:Tab({ Title = "ESP", Icon = "eye" }),
+        FixLag = Window:Tab({ Title = "Fix Lag", Icon = "zap" }),
+        Misc = Window:Tab({ Title = "Misc", Icon = "move" })
     }
 
     -- INFO TAB (gọn)
-    Tabs.Info:AddParagraph({ Text = "Q HUB\nHotkey:\n• [LeftCtrl] Menu · [F] Fly · [R] Target · [T] TP All · [Q] Lock On\n• Đổi phím rồi ESC = tắt đúng key đó [OFF]" })
+    Tabs.Info:Paragraph({
+        Title = "Q HUB",
+        Desc = "Hotkey:\n• [LeftCtrl] Menu · [F] Fly · [R] Target · [T] TP All · [Q] Lock On\n• Đổi phím rồi ESC = tắt đúng key đó [OFF]"
+    })
 
     local hubDestroyed = false
     local function CleanupQHub()
@@ -1124,7 +1137,7 @@ local success, err = pcall(function()
             pcall(function() if FOVCircle then FOVCircle:Remove() end end)
             pcall(function() if TargetFOVCircle then TargetFOVCircle:Remove() end end)
 
-            -- Xóa window EzUI nếu còn
+            -- Xóa window WindUI nếu còn
             pcall(function()
                 if Window and Window.Destroy then Window:Destroy() end
             end)
@@ -1133,132 +1146,15 @@ local success, err = pcall(function()
             end)
         end)
         pcall(function()
-            Notify("Q HUB", "Đã xóa Hub + Num", 2)
+            WindUI:Notify({ Title = "Q HUB", Content = "Đã xóa Hub + Num", Duration = 2 })
         end)
     end
 
-    Tabs.Info:AddButton({
-        Text = "Xóa Hub (Unload)",
-        Description = "Xóa menu + toàn bộ Num mobile",
+    Tabs.Info:Button({
+        Title = "Xóa Hub (Unload)",
+        Desc = "Xóa menu + toàn bộ Num mobile",
         Callback = function()
             CleanupQHub()
-        end
-    })
-
-    -- UI Size
-    local uiScaleValue = 1
-    local function ApplyUIScale(scale)
-        scale = math.clamp(tonumber(scale) or 1, 0.6, 1.6)
-        uiScaleValue = scale
-        pcall(function()
-            if Window.SetScale then Window:SetScale(scale) return end
-        end)
-        pcall(function()
-            local cg = game:GetService("CoreGui")
-            for _, gui in ipairs(cg:GetChildren()) do
-                local n = string.lower(tostring(gui.Name))
-                if gui:IsA("ScreenGui") and (n:find("ez") or n:find("qhub") or n:find("q hub")) then
-                    local us = gui:FindFirstChildOfClass("UIScale")
-                    if not us then
-                        us = Instance.new("UIScale")
-                        us.Parent = gui
-                    end
-                    us.Scale = scale
-                end
-            end
-        end)
-        pcall(function()
-            if typeof(Window) == "table" and Window.ScreenGui then
-                local gui = Window.ScreenGui
-                local us = gui:FindFirstChildOfClass("UIScale")
-                if not us then us = Instance.new("UIScale"); us.Parent = gui end
-                us.Scale = scale
-            end
-        end)
-    end
-
-    Tabs.Info:AddSlider({
-        Text = "UI Size",
-        Min = 0.6,
-        Max = 1.6,
-        Default = 1,
-        Callback = function(v)
-            ApplyUIScale(v)
-        end
-    })
-
-    -- Join server ít / nhiều người
-    local function JoinServerByPlayerCount(preferFew)
-        local ok, err = pcall(function()
-            local HttpService = game:GetService("HttpService")
-            local TeleportService = game:GetService("TeleportService")
-            local placeId = game.PlaceId
-            local cursor = ""
-            local best = nil
-            local sortOrder = preferFew and "Asc" or "Desc"
-            for _ = 1, 5 do
-                local url = string.format(
-                    "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&excludeFullGames=true&limit=100%s",
-                    placeId,
-                    sortOrder,
-                    cursor ~= "" and ("&cursor=" .. HttpService:UrlEncode(cursor)) or ""
-                )
-                local body
-                if syn and syn.request then
-                    body = syn.request({ Url = url, Method = "GET" }).Body
-                elseif request then
-                    body = request({ Url = url, Method = "GET" }).Body
-                elseif http_request then
-                    body = http_request({ Url = url, Method = "GET" }).Body
-                else
-                    body = game:HttpGet(url)
-                end
-                local data = HttpService:JSONDecode(body)
-                if data and data.data then
-                    for _, server in ipairs(data.data) do
-                        local playing = tonumber(server.playing) or 0
-                        local maxPlayers = tonumber(server.maxPlayers) or 0
-                        local id = server.id
-                        if id and id ~= game.JobId and playing < maxPlayers then
-                            if preferFew then
-                                if not best or playing < best.playing then
-                                    best = { id = id, playing = playing }
-                                end
-                            else
-                                if not best or playing > best.playing then
-                                    best = { id = id, playing = playing }
-                                end
-                            end
-                        end
-                    end
-                    cursor = data.nextPageCursor or ""
-                    if cursor == "" then break end
-                else
-                    break
-                end
-            end
-            if best then
-                Notify("Server", (preferFew and "Ít người: " or "Nhiều người: ") .. tostring(best.playing) .. " · joining...", 3)
-                TeleportService:TeleportToPlaceInstance(placeId, best.id, LP)
-            else
-                Notify("Server", "Không tìm thấy server phù hợp", 3)
-            end
-        end)
-        if not ok then
-            Notify("Server", "Lỗi: " .. tostring(err), 3)
-        end
-    end
-
-    Tabs.Info:AddButton({
-        Text = "Join Server Ít Người",
-        Callback = function()
-            task.spawn(function() JoinServerByPlayerCount(true) end)
-        end
-    })
-    Tabs.Info:AddButton({
-        Text = "Join Server Nhiều Người",
-        Callback = function()
-            task.spawn(function() JoinServerByPlayerCount(false) end)
         end
     })
 
@@ -1275,7 +1171,7 @@ local success, err = pcall(function()
         end
     end)
 
-    -- Theo dõi GUI EzUI biến mất
+    -- Theo dõi GUI WindUI biến mất
     task.spawn(function()
         local cg = game:GetService("CoreGui")
         local conn
@@ -1303,36 +1199,36 @@ local success, err = pcall(function()
         end)
     end)
 
-    menuKeybindBtn = Tabs.Info:AddButton({
-        Text = "Menu Hotkey: [LeftControl]",
-        Description = "Bấm → chọn phím · ESC = tắt key này",
+    menuKeybindBtn = Tabs.Info:Button({
+        Title = "Menu Hotkey: [LeftControl]",
+        Desc = "Bấm → chọn phím · ESC = tắt key này",
         Callback = function()
             BeginKeybindWait("menu")
-            if menuKeybindBtn and menuKeybindBtn.SetText then
-                pcall(function() menuKeybindBtn.SetText("Menu Hotkey: [ ... ]") end)
+            if menuKeybindBtn and menuKeybindBtn.SetTitle then
+                pcall(function() menuKeybindBtn:SetTitle("Menu Hotkey: [ ... ]") end)
             end
-            Notify("Q HUB", "Phím mới hoặc ESC để OFF...", 2)
+            WindUI:Notify({ Title = "Q HUB", Content = "Phím mới hoặc ESC để OFF...", Duration = 2 })
         end
     })
 
     -- AIM TAB
-    Tabs.Aim:AddToggle({
-        Text = "Aim Lock",
-        Default = false,
+    Tabs.Aim:Toggle({
+        Title = "Aim Lock",
+        Value = false,
         Callback = function(v) aimLockEnabled = v end
     })
-    Tabs.Aim:AddToggle({
-        Text = "Silent Aim",
-        Description = "Nhân vật tự quay · camera không quay",
-        Default = false,
+    Tabs.Aim:Toggle({
+        Title = "Silent Aim",
+        Desc = "Nhân vật tự quay · camera không quay",
+        Value = false,
         Callback = function(v) silentAimEnabled = v end
     })
 
     -- LOCK ON SETTINGS
-    Tabs.Aim:AddSelectBox({
-        Text = "Lock On Mode",
-        Description = "Aim = cam quay · Silent = người quay",
-        Options = {"Aim", "Silent"},
+    Tabs.Aim:Dropdown({
+        Title = "Lock On Mode",
+        Desc = "Aim = cam quay · Silent = người quay",
+        Values = {"Aim", "Silent"},
         Value = "Aim",
         Callback = function(v)
             if type(v) == "table" then v = v[1] or v.Value or "Aim" end
@@ -1341,60 +1237,58 @@ local success, err = pcall(function()
         end
     })
 
-    Tabs.Aim:AddToggle({
-        Text = "Show Lock On Button",
-        Description = "Hiện nút LOCK mobile",
-        Default = true,
+    Tabs.Aim:Toggle({
+        Title = "Show Lock On Button",
+        Desc = "Hiện nút LOCK mobile",
+        Value = true,
         Callback = function(state)
             if LockOnBtn then LockOnBtn.Visible = state end
         end
     })
 
-    lockOnKeybindBtn = Tabs.Aim:AddButton({
-        Text = "Lock On Hotkey: [Q]",
-        Description = "Bấm để đổi phím Lock On (PC)",
+    lockOnKeybindBtn = Tabs.Aim:Button({
+        Title = "Lock On Hotkey: [Q]",
+        Desc = "Bấm để đổi phím Lock On (PC)",
         Callback = function()
             BeginKeybindWait("lockon")
-            if lockOnKeybindBtn and lockOnKeybindBtn.SetText then
-                pcall(function() lockOnKeybindBtn.SetText("Lock On Hotkey: [ ... ]") end)
+            if lockOnKeybindBtn and lockOnKeybindBtn.SetTitle then
+                pcall(function() lockOnKeybindBtn:SetTitle("Lock On Hotkey: [ ... ]") end)
             end
-            Notify("Q HUB", "Nhấn phím mới / ESC=OFF (5s tự hủy)", 2)
+            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới / ESC=OFF (5s tự hủy)", Duration = 2 })
         end
     })
 
-    Tabs.Aim:AddToggle({
-        Text = "Draw Aim FOV",
-        Default = false,
+    Tabs.Aim:Toggle({
+        Title = "Draw Aim FOV",
+        Value = false,
         Callback = function(v) showFOVCircle = v end
     })
-    Tabs.Aim:AddToggle({
-        Text = "Wall Check",
-        Default = false,
+    Tabs.Aim:Toggle({
+        Title = "Wall Check",
+        Value = false,
         Callback = function(v) aimWallCheck = v end
     })
-    Tabs.Aim:AddToggle({
-        Text = "Team Check",
-        Default = false,
+    Tabs.Aim:Toggle({
+        Title = "Team Check",
+        Value = false,
         Callback = function(v) aimTeamCheck = v end
     })
-    Tabs.Aim:AddSelectBox({
-        Text = "Aim Part",
-        Options = {"Head", "HumanoidRootPart"},
+    Tabs.Aim:Dropdown({
+        Title = "Aim Part",
+        Values = {"Head", "HumanoidRootPart"},
         Value = "Head",
         Callback = function(v) aimPart = v end
     })
-    Tabs.Aim:AddSlider({
-        Text = "Smoothness",
-        Min = 0.05,
-        Max = 1,
-        Default = 0.2,
+    Tabs.Aim:Slider({
+        Title = "Smoothness",
+        Step = 0.01,
+        Value = { Min = 0.05, Max = 1, Default = 0.2 },
         Callback = function(v) aimSmoothness = v end
     })
-    Tabs.Aim:AddSlider({
-        Text = "FOV Size",
-        Min = 50,
-        Max = 1800,
-        Default = 150,
+    Tabs.Aim:Slider({
+        Title = "FOV Size",
+        Step = 1,
+        Value = { Min = 50, Max = 1800, Default = 150 },
         Callback = function(v) aimFOV = v end
     })
 
@@ -1452,14 +1346,14 @@ local success, err = pcall(function()
             end
         end
 
-        -- Body lock: khi Lock On bật → nhân vật luôn quay về người bị lock (kể cả đổi Aim/Silent)
-        -- Silent Aim thường: quay theo target gần tâm
-        do
+        -- Silent Aim / Lock On Silent: nhân vật tự quay, camera không quay
+        if silentAimEnabled or (lockOnActive and lockOnMode == "Silent") then
             local targetPart = nil
-            if lockOnActive and lockOnPlayer and lockOnPlayer.Character then
+            if lockOnActive and lockOnMode == "Silent" and lockOnPlayer and lockOnPlayer.Character then
                 targetPart = lockOnPlayer.Character:FindFirstChild(aimPart or "Head")
                     or lockOnPlayer.Character:FindFirstChild("HumanoidRootPart")
-            elseif silentAimEnabled then
+            end
+            if not targetPart and silentAimEnabled then
                 targetPart = select(1, GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, aimFovPos))
             end
             if targetPart then
@@ -1476,19 +1370,19 @@ local success, err = pcall(function()
     end)
 
     -- FIX LAG
-    Tabs.FixLag:AddButton({
-        Text = "💡 Fix Lag 10% (Tắt Shadows & Fog)",
+    Tabs.FixLag:Button({
+        Title = "💡 Fix Lag 10% (Tắt Shadows & Fog)",
         Callback = function()
             pcall(function()
                 Lighting.GlobalShadows = false
                 Lighting.FogEnd = 9e9
             end)
-            Notify("Q HUB", "Đã Fix Lag 10%!", 3)
+            WindUI:Notify({ Title = "Q HUB", Content = "Đã Fix Lag 10%!", Duration = 3 })
         end
     })
 
-    Tabs.FixLag:AddButton({
-        Text = "✨ Fix Lag 20% (Tắt Post Effects)",
+    Tabs.FixLag:Button({
+        Title = "✨ Fix Lag 20% (Tắt Post Effects)",
         Callback = function()
             pcall(function()
                 Lighting.GlobalShadows = false
@@ -1499,12 +1393,12 @@ local success, err = pcall(function()
                     end
                 end
             end)
-            Notify("Q HUB", "Đã Fix Lag 20%!", 3)
+            WindUI:Notify({ Title = "Q HUB", Content = "Đã Fix Lag 20%!", Duration = 3 })
         end
     })
 
-    Tabs.FixLag:AddButton({
-        Text = "💥 Fix Lag 30% (Tắt Particles)",
+    Tabs.FixLag:Button({
+        Title = "💥 Fix Lag 30% (Tắt Particles)",
         Callback = function()
             pcall(function()
                 Lighting.GlobalShadows = false
@@ -1520,7 +1414,7 @@ local success, err = pcall(function()
                     end
                 end
             end)
-            Notify("Q HUB", "Đã Fix Lag 30%!", 3)
+            WindUI:Notify({ Title = "Q HUB", Content = "Đã Fix Lag 30%!", Duration = 3 })
         end
     })
 
@@ -1603,10 +1497,10 @@ local success, err = pcall(function()
         ProcessFix40Batch()
     end
 
-    Tabs.FixLag:AddToggle({
-        Text = "🧱 Fix Lag 40% (Khối / Mesh)",
-        Description = "Batch nhẹ · chunk mới vẫn mượt",
-        Default = false,
+    Tabs.FixLag:Toggle({
+        Title = "🧱 Fix Lag 40% (Khối / Mesh)",
+        Desc = "Batch nhẹ · chunk mới vẫn mượt",
+        Value = false,
         Callback = function(state)
             fixLag40Enabled = state
             if fixLag40Conn then
@@ -1624,15 +1518,15 @@ local success, err = pcall(function()
                     EnqueueFix40(v)
                     ProcessFix40Batch()
                 end)
-                Notify("Q HUB", "Fix Lag 40% ON", 3)
+                WindUI:Notify({ Title = "Q HUB", Content = "Fix Lag 40% ON", Duration = 3 })
             else
-                Notify("Q HUB", "Fix Lag 40% OFF", 2)
+                WindUI:Notify({ Title = "Q HUB", Content = "Fix Lag 40% OFF", Duration = 2 })
             end
         end
     })
 
-    Tabs.FixLag:AddButton({
-        Text = "👕 Fix Lag 50% (Xóa Accessories)",
+    Tabs.FixLag:Button({
+        Title = "👕 Fix Lag 50% (Xóa Accessories)",
         Callback = function()
             pcall(function()
                 for _, p in ipairs(P:GetPlayers()) do
@@ -1645,12 +1539,12 @@ local success, err = pcall(function()
                     end
                 end
             end)
-            Notify("Q HUB", "Đã Fix Lag 50%!", 3)
+            WindUI:Notify({ Title = "Q HUB", Content = "Đã Fix Lag 50%!", Duration = 3 })
         end
     })
 
-    Tabs.FixLag:AddButton({
-        Text = "🗿 Fix Lag 80% (Smooth Stone)",
+    Tabs.FixLag:Button({
+        Title = "🗿 Fix Lag 80% (Smooth Stone)",
         Callback = function()
             pcall(function()
                 Lighting.GlobalShadows = false
@@ -1675,12 +1569,12 @@ local success, err = pcall(function()
                     end
                 end
             end)
-            Notify("Q HUB", "Đã Fix Lag 80%!", 3)
+            WindUI:Notify({ Title = "Q HUB", Content = "Đã Fix Lag 80%!", Duration = 3 })
         end
     })
 
-    Tabs.FixLag:AddButton({
-        Text = "🚀 Fix Lag 100% (Xóa Players & Effects)",
+    Tabs.FixLag:Button({
+        Title = "🚀 Fix Lag 100% (Xóa Players & Effects)",
         Callback = function()
             pcall(function()
                 Lighting.GlobalShadows = false
@@ -1709,7 +1603,7 @@ local success, err = pcall(function()
                     end
                 end
             end)
-            Notify("Q HUB", "Đã Fix Lag 100%!", 3)
+            WindUI:Notify({ Title = "Q HUB", Content = "Đã Fix Lag 100%!", Duration = 3 })
         end
     })
 
@@ -1737,15 +1631,7 @@ local success, err = pcall(function()
                             isSkyFalling = false
                             for _, targetHrp in ipairs(alivePlayers) do
                                 if targetHrp and targetHrp.Parent and tpAllEnabled then
-                                    local offset
-                                    if tpAllPositionMode == "Side" then
-                                        offset = CFrame.new(2.2, 0, 0) -- kế bên
-                                    elseif tpAllPositionMode == "Inside" then
-                                        offset = CFrame.new(0, 0, 0.35) -- trong người
-                                    else
-                                        offset = CFrame.new(0, 0, 2.2) -- sau lưng
-                                    end
-                                    myHrp.CFrame = targetHrp.CFrame * offset
+                                    myHrp.CFrame = (targetHrp.CFrame * CFrame.new(0, -3.5, 0)) * CFrame.Angles(math.rad(90), 0, 0)
                                     myHrp.AssemblyLinearVelocity = Vector3.zero
                                     task.wait(math.max(0, tpAllDelay))
                                 end
@@ -1766,58 +1652,45 @@ local success, err = pcall(function()
         end
     end
 
-    tpAllToggleUI = Tabs.TP:AddToggle({
-        Text = "TP All",
-        Description = "Sau lưng / kế bên / trong người",
-        Default = false,
+    tpAllToggleUI = Tabs.TP:Toggle({
+        Title = "TP All Under Feet 90°",
+        Desc = "Delay mặc định 0.0001s",
+        Value = false,
         Callback = function(state) ToggleTPAll(state) end
     })
 
-    Tabs.TP:AddSelectBox({
-        Text = "TP Position",
-        Options = { "Behind", "Side", "Inside" },
-        Default = "Behind",
-        Callback = function(v)
-            if type(v) == "table" then v = v[1] or "Behind" end
-            tpAllPositionMode = tostring(v or "Behind")
-            if tpAllPositionMode ~= "Behind" and tpAllPositionMode ~= "Side" and tpAllPositionMode ~= "Inside" then
-                tpAllPositionMode = "Behind"
-            end
-        end
-    })
-
-    Tabs.TP:AddTextBox({
-        Text = "TP All Delay (giây)",
-        Description = "VD: 0.0001",
-        Default = "0.0001",
+    Tabs.TP:Input({
+        Title = "TP All Delay (giây)",
+        Desc = "VD: 0.0001",
+        Value = "0.0001",
         Placeholder = "0.0001",
         Callback = function(txt)
             local n = tonumber(txt)
             if n and n >= 0 then
                 tpAllDelay = n
-                Notify("TP All", "Delay = " .. tostring(n) .. "s", 2)
+                WindUI:Notify({ Title = "TP All", Content = "Delay = " .. tostring(n) .. "s", Duration = 2 })
             end
         end
     })
 
-    tpAllKeybindBtn = Tabs.TP:AddButton({
-        Text = "TP All Hotkey: [" .. KeyCodeToName(tpAllKeybind) .. "]",
-        Description = "Bấm để đổi phím",
+    tpAllKeybindBtn = Tabs.TP:Button({
+        Title = "TP All Hotkey: [" .. KeyCodeToName(tpAllKeybind) .. "]",
+        Desc = "Bấm để đổi phím",
         Callback = function()
             BeginKeybindWait("tpall")
-            if tpAllKeybindBtn and tpAllKeybindBtn.SetText then
-                pcall(function() tpAllKeybindBtn.SetText("TP All Hotkey: [ ... ]") end)
+            if tpAllKeybindBtn and tpAllKeybindBtn.SetTitle then
+                pcall(function() tpAllKeybindBtn:SetTitle("TP All Hotkey: [ ... ]") end)
             end
-            Notify("Q HUB", "Nhấn phím mới / ESC=OFF (5s tự hủy)", 2)
+            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới / ESC=OFF (5s tự hủy)", Duration = 2 })
         end
     })
 
-    local TPBlacklistDropdown = Tabs.TP:AddSelectBox({
-        Text = "Blacklist",
-        Options = GetPlayerListNames(),
+    local TPBlacklistDropdown = Tabs.TP:Dropdown({
+        Title = "Blacklist",
+        Values = GetPlayerListNames(),
         Multi = true,
         AllowNone = true,
-        Default = {},
+        Value = {},
         Callback = function(s)
             tpBlacklist = {}
             if type(s) == "table" then
@@ -1831,21 +1704,21 @@ local success, err = pcall(function()
     })
 
     -- TARGET TAB
-    targetKeybindBtn = Tabs.Target:AddButton({
-        Text = "Target Hotkey: [" .. KeyCodeToName(targetKeybind) .. "]",
-        Description = "Bấm để đổi phím",
+    targetKeybindBtn = Tabs.Target:Button({
+        Title = "Target Hotkey: [" .. KeyCodeToName(targetKeybind) .. "]",
+        Desc = "Bấm để đổi phím",
         Callback = function()
             BeginKeybindWait("target")
-            if targetKeybindBtn and targetKeybindBtn.SetText then
-                pcall(function() targetKeybindBtn.SetText("Target Hotkey: [ ... ]") end)
+            if targetKeybindBtn and targetKeybindBtn.SetTitle then
+                pcall(function() targetKeybindBtn:SetTitle("Target Hotkey: [ ... ]") end)
             end
-            Notify("Q HUB", "Nhấn phím mới / ESC=OFF (5s tự hủy)", 2)
+            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới / ESC=OFF (5s tự hủy)", Duration = 2 })
         end
     })
 
-    ModeDropdownObj = Tabs.Target:AddSelectBox({
-        Text = "Target Position Mode",
-        Options = {"Behind", "Top", "Front", "Under", "Spin"},
+    ModeDropdownObj = Tabs.Target:Dropdown({
+        Title = "Target Position Mode",
+        Values = {"Behind", "Top", "Front", "Under", "Spin"},
         Value = "Top",
         Callback = function(v)
             if syncingMode then return end
@@ -1853,122 +1726,74 @@ local success, err = pcall(function()
         end
     })
 
-    local TargetPlayerDropdown = nil
-    local function RefreshTargetPlayerList()
-        local list = {}
-        for _, plr in ipairs(P:GetPlayers()) do
-            if plr ~= LP then
-                table.insert(list, plr.Name)
-            end
-        end
-        if #list == 0 then list = { "No players" } end
-        pcall(function()
-            if TargetPlayerDropdown and TargetPlayerDropdown.SetOptions then
-                TargetPlayerDropdown.SetOptions(list)
-            end
-        end)
-    end
-
-    TargetPlayerDropdown = Tabs.Target:AddSelectBox({
-        Text = "Chọn Target (tên)",
-        Options = (function()
-            local list = {}
-            for _, plr in ipairs(P:GetPlayers()) do
-                if plr ~= LP then table.insert(list, plr.Name) end
-            end
-            if #list == 0 then list = { "No players" } end
-            return list
-        end)(),
-        Default = nil,
-        AllowNone = true,
-        Callback = function(name)
-            if not name or name == "No players" then return end
-            local plr = P:FindFirstChild(tostring(name))
-            if plr and plr:IsA("Player") then
-                SelectedTargetPlayer = plr
-                pcall(function()
-                    if not targetModeEnabled then
-                        ToggleTargetMode(true)
-                    else
-                        -- re-bind follow
-                        if targetModeEnabled then
-                            pcall(StopTargeting)
-                            -- restart via toggle off/on
-                            targetModeEnabled = false
-                            ToggleTargetMode(true)
-                        end
-                    end
-                end)
-                Notify("Target", "Target → " .. plr.Name, 2)
+    Tabs.Target:Toggle({
+        Title = "Auto View (Under/Spin)",
+        Desc = "Tự nhìn target khi Under hoặc Spin",
+        Value = true,
+        Callback = function(state)
+            autoViewSpecial = state
+            if not state then
+                ResetCamToSelf()
+            else
+                UpdateTargetView()
             end
         end
     })
 
-    task.spawn(function()
-        while true do
-            task.wait(2)
-            RefreshTargetPlayerList()
-        end
-    end)
-    P.PlayerAdded:Connect(function() task.defer(RefreshTargetPlayerList) end)
-    P.PlayerRemoving:Connect(function() task.defer(RefreshTargetPlayerList) end)
-
-
-    Tabs.Target:AddTextBox({
-        Text = "Spin Speed",
-        Description = "Số bất kỳ (vd: 0.5, 10, 100)",
-        Default = "2.2",
+    Tabs.Target:Input({
+        Title = "Spin Speed",
+        Desc = "Số bất kỳ (vd: 0.5, 10, 100)",
+        Value = "2.2",
         Placeholder = "2.2",
         Callback = function(txt)
             local n = tonumber(txt)
             if n and n ~= 0 then
                 spinSpeed = n
-                Notify("Spin", "Speed = " .. tostring(n), 2)
+                WindUI:Notify({ Title = "Spin", Content = "Speed = " .. tostring(n), Duration = 2 })
             end
         end
     })
 
-    Tabs.Target:AddToggle({
-        Text = "Show Target Button",
-        Default = true,
+    Tabs.Target:Toggle({
+        Title = "Show Target Button",
+        Value = true,
         Callback = function(state)
             TargetToggleBtn.Visible = state
             ModeTargetBtn.Visible = state
         end
     })
-    Tabs.Target:AddToggle({
-        Text = "Show Num Input Box",
-        Default = true,
+    Tabs.Target:Toggle({
+        Title = "Show Num Input Box",
+        Value = true,
         Callback = function(state) NumTargetBox.Visible = state end
     })
-    Tabs.Target:AddToggle({
-        Text = "Show Num Fly",
-        Description = "Hiện/ẩn nút bật tắt Fly mobile",
-        Default = true,
+    Tabs.Target:Toggle({
+        Title = "Show Num Fly",
+        Desc = "Hiện/ẩn nút bật tắt Fly mobile",
+        Value = true,
         Callback = function(state)
             if FlyToggleBtn then FlyToggleBtn.Visible = state end
         end
     })
-    Tabs.Target:AddToggle({
-        Text = "Draw Target FOV",
-        Default = false,
+    Tabs.Target:Toggle({
+        Title = "Draw Target FOV",
+        Value = false,
         Callback = function(state) showTargetFOVCircle = state end
     })
-    Tabs.Target:AddToggle({
-        Text = "Wall Check",
-        Default = false,
+    Tabs.Target:Toggle({
+        Title = "Wall Check",
+        Value = false,
         Callback = function(state) targetWallCheck = state end
     })
-    Tabs.Target:AddSlider({
-        Text = "FOV Size",
-        Min = 50,
-        Max = 500,
-        Default = 150,
+    Tabs.Target:Slider({
+        Title = "FOV Size",
+        Step = 1,
+        Value = { Min = 50, Max = 500, Default = 150 },
         Callback = function(val) targetFOVRadius = val end
     })
 
-    Tabs.Target:AddButton({
-        Text = "Teleport To Target",
+    Tabs.Target:Button({
+        Title = "Teleport To Target",
         Callback = function()
             if SelectedTargetPlayer and SelectedTargetPlayer.Character then
                 local tHrp = SelectedTargetPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -1984,30 +1809,25 @@ local success, err = pcall(function()
         pcall(function()
             if TPBlacklistDropdown and TPBlacklistDropdown.Refresh then
                 TPBlacklistDropdown:Refresh(list)
-            elseif TPBlacklistDropdown and TPBlacklistDropdown.SetOptions then
-                TPBlacklistDropdown.SetOptions(list)
             end
-        end)
-        pcall(function()
-            if RefreshTargetPlayerList then RefreshTargetPlayerList() end
         end)
     end
     P.PlayerAdded:Connect(UpdateDropdowns)
     P.PlayerRemoving:Connect(UpdateDropdowns)
 
-    ToggleTargetUIObj = Tabs.Target:AddToggle({
-        Text = "TP To Target Mode",
-        Default = false,
+    ToggleTargetUIObj = Tabs.Target:Toggle({
+        Title = "TP To Target Mode",
+        Value = false,
         Callback = function(state)
             if syncingTargetUI then return end
             pcall(ToggleTargetMode, state)
         end
     })
 
-    BehindDistInputObj = Tabs.Target:AddTextBox({
-        Text = "Num Distance / Target",
-        Description = "Đồng bộ với ô Num mobile",
-        Default = tostring(behindDistance),
+    BehindDistInputObj = Tabs.Target:Input({
+        Title = "Num Distance / Target",
+        Desc = "Đồng bộ với ô Num mobile",
+        Value = tostring(behindDistance),
         Placeholder = "VD: 5",
         Callback = function(txt)
             if syncingNum then return end
@@ -2189,21 +2009,6 @@ local success, err = pcall(function()
 
     local function UpdateESPStates()
         for plr, data in pairs(ESPData) do
-            -- auto refresh highlight nếu mất
-            if espHighlight and plr.Character and (not data.hl or not data.hl.Parent) then
-                pcall(function()
-                    if data.hl then data.hl:Destroy() end
-                    local hl = Instance.new("Highlight")
-                    hl.Name = "QHubESP_HL"
-                    hl.FillTransparency = 0.5
-                    hl.OutlineTransparency = 0
-                    hl.FillColor = Color3.fromRGB(255, 60, 60)
-                    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-                    hl.Adornee = plr.Character
-                    hl.Parent = plr.Character
-                    data.hl = hl
-                end)
-            end
             if data.hl then data.hl.Enabled = espHighlight end
             if data.bb then data.bb.Enabled = (espName or espDistance) end
             if data.boxBb then data.boxBb.Enabled = espBox end
@@ -2214,16 +2019,6 @@ local success, err = pcall(function()
         end
         if TracerGui then TracerGui.Enabled = true end
     end
-
-    -- auto refresh ESP highlight định kỳ
-    task.spawn(function()
-        while true do
-            task.wait(1.5)
-            if espHighlight then
-                pcall(UpdateESPStates)
-            end
-        end
-    end)
 
     local function UpdateTracerLine(frame, from, to)
         local dx = to.X - from.X
@@ -2294,43 +2089,43 @@ local success, err = pcall(function()
         end
     end)
 
-    Tabs.ESP:AddToggle({
-        Text = "ESP Highlight",
-        Default = false,
+    Tabs.ESP:Toggle({
+        Title = "ESP Highlight",
+        Value = false,
         Callback = function(v) espHighlight = v UpdateESPStates() end
     })
-    Tabs.ESP:AddToggle({
-        Text = "ESP Box",
-        Description = "Khung quanh người chơi",
-        Default = false,
+    Tabs.ESP:Toggle({
+        Title = "ESP Box",
+        Desc = "Khung quanh người chơi",
+        Value = false,
         Callback = function(v) espBox = v UpdateESPStates() end
     })
-    Tabs.ESP:AddToggle({
-        Text = "ESP Tracer (Dây)",
-        Description = "Dây mỏng từ trên cùng màn hình",
-        Default = false,
+    Tabs.ESP:Toggle({
+        Title = "ESP Tracer (Dây)",
+        Desc = "Dây mỏng từ trên cùng màn hình",
+        Value = false,
         Callback = function(v) espTracer = v UpdateESPStates() end
     })
-    Tabs.ESP:AddToggle({
-        Text = "ESP Name",
-        Default = false,
+    Tabs.ESP:Toggle({
+        Title = "ESP Name",
+        Value = false,
         Callback = function(v) espName = v UpdateESPStates() end
     })
-    Tabs.ESP:AddToggle({
-        Text = "ESP Health",
-        Description = "Thanh máu nhỏ bên cạnh người",
-        Default = false,
+    Tabs.ESP:Toggle({
+        Title = "ESP Health",
+        Desc = "Thanh máu nhỏ bên cạnh người",
+        Value = false,
         Callback = function(v) espHealth = v UpdateESPStates() end
     })
-    Tabs.ESP:AddToggle({
-        Text = "ESP Distance (m)",
-        Default = false,
+    Tabs.ESP:Toggle({
+        Title = "ESP Distance (m)",
+        Value = false,
         Callback = function(v) espDistance = v UpdateESPStates() end
     })
-    Tabs.ESP:AddToggle({
-        Text = "Team Check",
-        Description = "Ẩn ESP đồng đội",
-        Default = false,
+    Tabs.ESP:Toggle({
+        Title = "Team Check",
+        Desc = "Ẩn ESP đồng đội",
+        Value = false,
         Callback = function(v) espTeamCheck = v UpdateESPStates() end
     })
 
@@ -2423,30 +2218,30 @@ local success, err = pcall(function()
         FlyToggleBtn.Activated:Connect(OnFlyBtnPress)
     end)
 
-    flyToggleUI = Tabs.Misc:AddToggle({
-        Text = "Fly Mode",
-        Default = false,
+    flyToggleUI = Tabs.Misc:Toggle({
+        Title = "Fly Mode",
+        Value = false,
         Callback = function(state)
             if syncingFlyUI then return end
             ToggleFly(state)
         end
     })
 
-    flyKeybindBtn = Tabs.Misc:AddButton({
-        Text = "Fly Hotkey: [" .. KeyCodeToName(flyKeybind) .. "]",
-        Description = "Bấm để đổi phím",
+    flyKeybindBtn = Tabs.Misc:Button({
+        Title = "Fly Hotkey: [" .. KeyCodeToName(flyKeybind) .. "]",
+        Desc = "Bấm để đổi phím",
         Callback = function()
             BeginKeybindWait("fly")
-            if flyKeybindBtn and flyKeybindBtn.SetText then
-                pcall(function() flyKeybindBtn.SetText("Fly Hotkey: [ ... ]") end)
+            if flyKeybindBtn and flyKeybindBtn.SetTitle then
+                pcall(function() flyKeybindBtn:SetTitle("Fly Hotkey: [ ... ]") end)
             end
-            Notify("Q HUB", "Nhấn phím mới / ESC=OFF (5s tự hủy)", 2)
+            WindUI:Notify({ Title = "Q HUB", Content = "Nhấn phím mới / ESC=OFF (5s tự hủy)", Duration = 2 })
         end
     })
 
-    Tabs.Misc:AddTextBox({
-        Text = "Fly Speed",
-        Default = "50",
+    Tabs.Misc:Input({
+        Title = "Fly Speed",
+        Value = "50",
         Placeholder = "Speed",
         Callback = function(txt)
             local num = tonumber(txt)
@@ -2489,10 +2284,10 @@ local success, err = pcall(function()
         end)
     end
 
-    Tabs.Misc:AddToggle({
-        Text = "Smooth Speed",
-        Description = "CFrame + velocity · kiểu RedZ",
-        Default = false,
+    Tabs.Misc:Toggle({
+        Title = "Smooth Speed",
+        Desc = "CFrame + velocity · kiểu RedZ",
+        Value = false,
         Callback = function(state)
             speedEnabled = state
             if state then
@@ -2503,10 +2298,10 @@ local success, err = pcall(function()
         end
     })
 
-    Tabs.Misc:AddTextBox({
-        Text = "Speed Value",
-        Description = "Mặc định 50 · tăng = nhanh hơn",
-        Default = "50",
+    Tabs.Misc:Input({
+        Title = "Speed Value",
+        Desc = "Mặc định 50 · tăng = nhanh hơn",
+        Value = "50",
         Placeholder = "50",
         Callback = function(txt)
             local num = tonumber(txt)
@@ -2517,38 +2312,41 @@ local success, err = pcall(function()
     })
 
     -- Di chuyển + kích thước Num
-    Tabs.Misc:AddToggle({
-        Text = "Di chuyển Num",
-        Description = "Bật để kéo thả các ô Num mobile",
-        Default = false,
+    Tabs.Misc:Toggle({
+        Title = "Di chuyển Num",
+        Desc = "Bật để kéo thả các ô Num mobile",
+        Value = false,
         Callback = function(state)
             numDraggable = state
-            Notify("Q HUB", state and "Đã bật kéo Num" or "Đã tắt kéo Num", 2)
+            WindUI:Notify({
+                Title = "Q HUB",
+                Content = state and "Đã bật kéo Num" or "Đã tắt kéo Num",
+                Duration = 2
+            })
         end
     })
 
-    Tabs.Misc:AddSlider({
-        Text = "Kích thước Num (1-10)",
-        Description = "Scale toàn bộ ô Num mobile",
-        Min = 1,
-        Max = 10,
-        Default = 1,
+    Tabs.Misc:Slider({
+        Title = "Kích thước Num (1-10)",
+        Desc = "Scale toàn bộ ô Num mobile",
+        Step = 1,
+        Value = { Min = 1, Max = 10, Default = 1 },
         Callback = function(val)
             ApplyNumScale(val)
         end
     })
 
-    Tabs.Misc:AddToggle({
-        Text = "Hiện nút Fly (mobile)",
-        Default = true,
+    Tabs.Misc:Toggle({
+        Title = "Hiện nút Fly (mobile)",
+        Value = true,
         Callback = function(state)
             if FlyToggleBtn then FlyToggleBtn.Visible = state end
         end
     })
 
-    Tabs.Misc:AddToggle({
-        Text = "Infinite Jump",
-        Default = false,
+    Tabs.Misc:Toggle({
+        Title = "Infinite Jump",
+        Value = false,
         Callback = function(state) infJumpEnabled = state end
     })
 
@@ -2559,9 +2357,9 @@ local success, err = pcall(function()
         end
     end)
 
-    Tabs.Misc:AddToggle({
-        Text = "Noclip",
-        Default = false,
+    Tabs.Misc:Toggle({
+        Title = "Noclip",
+        Value = false,
         Callback = function(state)
             noclipEnabled = state
             if state then
@@ -2578,8 +2376,8 @@ local success, err = pcall(function()
         end
     })
 
-    Tabs.Misc:AddButton({
-        Text = "Rejoin",
+    Tabs.Misc:Button({
+        Title = "Rejoin",
         Callback = function()
             game:GetService("TeleportService"):Teleport(game.PlaceId, LP)
         end
@@ -2612,7 +2410,7 @@ local success, err = pcall(function()
         if KeyMatches(tpAllKeybind, key) then
             local newState = not tpAllEnabled
             if tpAllToggleUI and tpAllToggleUI.Set then
-                pcall(function() tpAllToggleUI.Set(newState) end)
+                pcall(function() tpAllToggleUI:Set(newState) end)
             else
                 ToggleTPAll(newState)
             end
@@ -2632,7 +2430,7 @@ local success, err = pcall(function()
 
     pcall(function()
         if Tabs.Info and Tabs.Info.Select then
-            pcall(function() end)
+            Tabs.Info:Select()
         end
     end)
 
@@ -2654,7 +2452,12 @@ local success, err = pcall(function()
         end
     end)
 
-    Notify("Q HUB", "Loaded · EzUI · Num vuông", 3)
+    WindUI:Notify({
+        Title = "Q HUB",
+        Content = "Loaded (Optimized - No Theme)!",
+        Duration = 3,
+        Icon = "zap"
+    })
 end)
 
 if not success then
