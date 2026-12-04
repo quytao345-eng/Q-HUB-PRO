@@ -32,7 +32,7 @@ local success, err = pcall(function()
     local Cam = W.CurrentCamera
     local T = {}
 
-    local walkSpeed, flySpeed = 50, 50
+    local walkSpeed, flySpeed = 16, 50
     local speedEnabled, infJumpEnabled, noclipEnabled, flyEnabled = false, false, false, false
     local behindDistance = 6
     local SelectedTargetPlayer = nil
@@ -1156,38 +1156,6 @@ local success, err = pcall(function()
         Desc = "Xóa menu + toàn bộ Num mobile",
         Callback = function()
             CleanupQHub()
-        end
-    })
-
-    -- UI Size (WindUI window scale)
-    local function ApplyUIScale(scale)
-        scale = math.clamp(tonumber(scale) or 1, 0.6, 1.6)
-        pcall(function()
-            if Window.SetScale then Window:SetScale(scale) end
-        end)
-        pcall(function()
-            local cg = game:GetService("CoreGui")
-            for _, gui in ipairs(cg:GetChildren()) do
-                local n = string.lower(tostring(gui.Name))
-                if gui:IsA("ScreenGui") and (n:find("wind") or n:find("qhub") or n:find("q hub")) then
-                    local us = gui:FindFirstChildOfClass("UIScale")
-                    if not us then
-                        us = Instance.new("UIScale")
-                        us.Parent = gui
-                    end
-                    us.Scale = scale
-                end
-            end
-        end)
-    end
-
-    Tabs.Info:Slider({
-        Title = "UI Size",
-        Desc = "Độ to menu (0.6 - 1.6)",
-        Step = 0.05,
-        Value = { Min = 0.6, Max = 1.6, Default = 1 },
-        Callback = function(v)
-            ApplyUIScale(v)
         end
     })
 
@@ -2392,7 +2360,8 @@ local success, err = pcall(function()
         end
     })
 
-    -- Smooth Speed (kiểu RedZ / script bạn gửi)
+    -- Velocity giống WalkSpeed: 16 = bình thường, tăng = nhanh hơn
+    -- Không cắt lướt/dash khi momentum game đang cao hơn
     local speedConn = nil
 
     local function StopSmoothSpeed()
@@ -2405,7 +2374,7 @@ local success, err = pcall(function()
 
     local function StartSmoothSpeed()
         if speedConn then return end
-        speedConn = RS.Heartbeat:Connect(function(dt)
+        speedConn = RS.RenderStepped:Connect(function(dt)
             if not speedEnabled or flyEnabled then return end
             local char = LP.Character
             if not char then return end
@@ -2413,23 +2382,64 @@ local success, err = pcall(function()
             local hrp = char:FindFirstChild("HumanoidRootPart")
             if not hum or not hrp then return end
 
-            if hum.MoveDirection.Magnitude > 0 then
-                local targetVelocity = hum.MoveDirection * walkSpeed
-                hrp.CFrame = hrp.CFrame + (targetVelocity * dt)
-                hrp.AssemblyLinearVelocity = Vector3.new(
-                    targetVelocity.X,
-                    hrp.AssemblyLinearVelocity.Y,
-                    targetVelocity.Z
-                )
-            else
-                hrp.AssemblyLinearVelocity = Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0)
+            -- phát hiện stun / root
+            local state = hum:GetState()
+            local stunned =
+                hum.PlatformStand
+                or state == Enum.HumanoidStateType.PlatformStanding
+                or state == Enum.HumanoidStateType.Physics
+                or state == Enum.HumanoidStateType.Ragdoll
+                or (hum.WalkSpeed <= 1 and not hum.Sit)
+
+            -- hướng đi: ưu tiên MoveDirection, stun thì lấy input thô
+            local md = hum.MoveDirection
+            local dir = nil
+            if md.Magnitude >= 0.05 then
+                dir = md.Unit
+            elseif stunned then
+                -- khi stun MoveDirection thường = 0 → đọc phím/joystick
+                local camCF = Cam.CFrame
+                local move = Vector3.zero
+                if UIS:IsKeyDown(Enum.KeyCode.W) then move = move + camCF.LookVector end
+                if UIS:IsKeyDown(Enum.KeyCode.S) then move = move - camCF.LookVector end
+                if UIS:IsKeyDown(Enum.KeyCode.A) then move = move - camCF.RightVector end
+                if UIS:IsKeyDown(Enum.KeyCode.D) then move = move + camCF.RightVector end
+                -- mobile thumbstick
+                if move.Magnitude < 0.05 and hum.MoveDirection.Magnitude > 0 then
+                    move = hum.MoveDirection
+                end
+                move = Vector3.new(move.X, 0, move.Z)
+                if move.Magnitude >= 0.05 then
+                    dir = move.Unit
+                end
             end
+
+            if not dir then return end
+
+            local vel = hrp.AssemblyLinearVelocity
+            local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+            local speed = walkSpeed * 1.5
+
+            -- stun: vẫn đi được nhưng chậm (~40%)
+            if stunned then
+                speed = speed * 0.4
+                -- bỏ root nhẹ để velocity ăn
+                if hum.PlatformStand then
+                    hum.PlatformStand = false
+                end
+            elseif horizSpeed > speed * 1.15 then
+                -- lướt/dash nhanh hơn → giữ
+                return
+            end
+
+            hrp.AssemblyLinearVelocity = Vector3.new(dir.X * speed, vel.Y, dir.Z * speed)
+            hrp.CFrame = hrp.CFrame + dir * (speed * 0.25 * dt)
         end)
     end
 
     Tabs.Misc:Toggle({
-        Title = "Smooth Speed",
-        Desc = "CFrame + velocity · kiểu RedZ",
+        Title = "Speed",
+        Desc = "Velocity x1.5 · đi được khi stun (chậm hơn)",
         Value = false,
         Callback = function(state)
             speedEnabled = state
@@ -2443,9 +2453,9 @@ local success, err = pcall(function()
 
     Tabs.Misc:Input({
         Title = "Speed Value",
-        Desc = "Mặc định 50 · tăng = nhanh hơn",
-        Value = "50",
-        Placeholder = "50",
+        Desc = "16 x1.5 · tăng = nhanh hơn",
+        Value = "16",
+        Placeholder = "16",
         Callback = function(txt)
             local num = tonumber(txt)
             if num and num > 0 then
