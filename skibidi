@@ -599,69 +599,71 @@ local success, err = pcall(function()
 
         UpdateTargetView()
 
-        -- Tele liên tục mỗi 0.0001s · nhẹ · không rung
-        T.Behind = task.spawn(function()
-            local lastSpin = os.clock()
-            while targetModeEnabled do
-                local tPlr = SelectedTargetPlayer
-                if not tPlr or not tPlr.Parent then
-                    targetModeEnabled = false
-                    SelectedTargetPlayer = nil
-                    RestoreGravity()
-                    ResetCamToSelf()
-                    task.defer(function() SyncAllTargetUI(false) end)
-                    break
-                end
+        -- Tele mỗi frame (RenderStepped) · delay ≈ 0 · không rung
+        local lastSpin = os.clock()
+        T.Behind = RS.RenderStepped:Connect(function(dt)
+            if not targetModeEnabled then
+                pcall(function()
+                    if T.Behind then T.Behind:Disconnect() end
+                end)
+                T.Behind = nil
+                return
+            end
 
-                local char = LP.Character
-                local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                local tChar = tPlr.Character
-                local tHrp = tChar and tChar:FindFirstChild("HumanoidRootPart")
-                local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
+            local tPlr = SelectedTargetPlayer
+            if not tPlr or not tPlr.Parent then
+                targetModeEnabled = false
+                SelectedTargetPlayer = nil
+                RestoreGravity()
+                ResetCamToSelf()
+                task.defer(function() SyncAllTargetUI(false) end)
+                if T.Behind then T.Behind:Disconnect() T.Behind = nil end
+                return
+            end
 
-                if not hrp or not tHrp or not tHum or tHum.Health <= 0 then
-                    targetModeEnabled = false
-                    SelectedTargetPlayer = nil
-                    RestoreGravity()
-                    ResetCamToSelf()
-                    task.defer(function() SyncAllTargetUI(false) end)
-                    break
-                end
+            local char = LP.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local tChar = tPlr.Character
+            local tHrp = tChar and tChar:FindFirstChild("HumanoidRootPart")
+            local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
 
-                local dist = math.max(0.5, behindDistance or 6)
-                local mode = targetPositionMode or "Top"
-                local goalCF
+            if not hrp or not tHrp or not tHum or tHum.Health <= 0 then
+                targetModeEnabled = false
+                SelectedTargetPlayer = nil
+                RestoreGravity()
+                ResetCamToSelf()
+                task.defer(function() SyncAllTargetUI(false) end)
+                if T.Behind then T.Behind:Disconnect() T.Behind = nil end
+                return
+            end
 
-                if mode == "Top" then
-                    goalCF = CFrame.new(tHrp.Position + Vector3.new(0, dist, 0), tHrp.Position)
-                elseif mode == "Under" then
-                    goalCF = CFrame.new(tHrp.Position + Vector3.new(0, -dist, 0), tHrp.Position)
-                elseif mode == "Spin" then
-                    local now = os.clock()
-                    local dt = math.clamp(now - lastSpin, 0, 0.05)
-                    lastSpin = now
-                    spinAngle = spinAngle + dt * spinSpeed
-                    local ox = math.cos(spinAngle) * dist
-                    local oz = math.sin(spinAngle) * dist
-                    goalCF = CFrame.new(tHrp.Position + Vector3.new(ox, 0, oz), tHrp.Position)
-                elseif mode == "Behind" then
-                    goalCF = tHrp.CFrame * CFrame.new(0, 0, dist)
-                else -- Front
-                    local front = tHrp.CFrame * CFrame.new(0, 0, -dist)
-                    goalCF = CFrame.new(front.Position, tHrp.Position)
-                end
+            local dist = math.max(0.5, behindDistance or 6)
+            local mode = targetPositionMode or "Top"
+            local goalCF
 
-                -- Teleport + zero velocity (không ChangeState mỗi lần → hết rung)
-                hrp.CFrame = goalCF
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
+            if mode == "Top" then
+                goalCF = CFrame.new(tHrp.Position + Vector3.new(0, dist, 0), tHrp.Position)
+            elseif mode == "Under" then
+                goalCF = CFrame.new(tHrp.Position + Vector3.new(0, -dist, 0), tHrp.Position)
+            elseif mode == "Spin" then
+                local step = math.clamp(dt or 0.016, 0, 0.05)
+                spinAngle = spinAngle + step * spinSpeed
+                local ox = math.cos(spinAngle) * dist
+                local oz = math.sin(spinAngle) * dist
+                goalCF = CFrame.new(tHrp.Position + Vector3.new(ox, 0, oz), tHrp.Position)
+            elseif mode == "Behind" then
+                goalCF = tHrp.CFrame * CFrame.new(0, 0, dist)
+            else -- Front
+                local front = tHrp.CFrame * CFrame.new(0, 0, -dist)
+                goalCF = CFrame.new(front.Position, tHrp.Position)
+            end
 
-                -- Auto view (Under/Spin) — chỉ set khi lệch
-                if ShouldAutoView() and tHum and Cam.CameraSubject ~= tHum then
-                    ViewTargetPlayer(tPlr)
-                end
+            hrp.CFrame = goalCF
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
 
-                task.wait(0.0001)
+            if ShouldAutoView() and tHum and Cam.CameraSubject ~= tHum then
+                ViewTargetPlayer(tPlr)
             end
         end)
     end
@@ -2287,21 +2289,20 @@ local success, err = pcall(function()
                 local moveVector = Vector3.zero
                 local camCF = Cam.CFrame
 
+                -- bay theo hướng cam (nhìn lên + W = lên, nhìn xuống + W = xuống)
                 if UIS:IsKeyDown(Enum.KeyCode.W) then moveVector = moveVector + camCF.LookVector end
                 if UIS:IsKeyDown(Enum.KeyCode.S) then moveVector = moveVector - camCF.LookVector end
                 if UIS:IsKeyDown(Enum.KeyCode.A) then moveVector = moveVector - camCF.RightVector end
                 if UIS:IsKeyDown(Enum.KeyCode.D) then moveVector = moveVector + camCF.RightVector end
-                if UIS:IsKeyDown(Enum.KeyCode.Space) then moveVector = moveVector + Vector3.new(0, 1, 0) end
-                if UIS:IsKeyDown(Enum.KeyCode.LeftShift) then moveVector = moveVector - Vector3.new(0, 1, 0) end
 
                 if hum.MoveDirection.Magnitude > 0 then
                     moveVector = moveVector + hum.MoveDirection
                 end
 
                 if moveVector.Magnitude > 0 then
-                    bv.velocity = moveVector.Unit * flySpeed
+                    bv.Velocity = moveVector.Unit * flySpeed
                 else
-                    bv.velocity = Vector3.zero
+                    bv.Velocity = Vector3.zero
                 end
             end)
         else
@@ -2360,8 +2361,7 @@ local success, err = pcall(function()
         end
     })
 
-    -- Velocity giống WalkSpeed: 16 = bình thường, tăng = nhanh hơn
-    -- Không cắt lướt/dash khi momentum game đang cao hơn
+    -- Speed: CFrame only · 16 đã nhanh hơn walk thường
     local speedConn = nil
 
     local function StopSmoothSpeed()
@@ -2382,78 +2382,29 @@ local success, err = pcall(function()
             local hrp = char:FindFirstChild("HumanoidRootPart")
             if not hum or not hrp then return end
 
-            -- phát hiện stun / root
-            local state = hum:GetState()
-            local stunned =
-                hum.PlatformStand
-                or state == Enum.HumanoidStateType.PlatformStanding
-                or state == Enum.HumanoidStateType.Physics
-                or state == Enum.HumanoidStateType.Ragdoll
-                or (hum.WalkSpeed <= 1 and not hum.Sit)
-
-            -- hướng đi: ưu tiên MoveDirection, stun thì lấy input thô
             local md = hum.MoveDirection
-            local dir = nil
-            if md.Magnitude >= 0.05 then
-                dir = md.Unit
-            elseif stunned then
-                -- khi stun MoveDirection thường = 0 → đọc phím/joystick
-                local camCF = Cam.CFrame
-                local move = Vector3.zero
-                if UIS:IsKeyDown(Enum.KeyCode.W) then move = move + camCF.LookVector end
-                if UIS:IsKeyDown(Enum.KeyCode.S) then move = move - camCF.LookVector end
-                if UIS:IsKeyDown(Enum.KeyCode.A) then move = move - camCF.RightVector end
-                if UIS:IsKeyDown(Enum.KeyCode.D) then move = move + camCF.RightVector end
-                -- mobile thumbstick
-                if move.Magnitude < 0.05 and hum.MoveDirection.Magnitude > 0 then
-                    move = hum.MoveDirection
-                end
-                move = Vector3.new(move.X, 0, move.Z)
-                if move.Magnitude >= 0.05 then
-                    dir = move.Unit
-                end
-            end
+            if md.Magnitude < 0.05 then return end
 
-            if not dir then return end
-
-            local vel = hrp.AssemblyLinearVelocity
-            local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
-            local speed = walkSpeed * 1.5
-
-            -- stun: vẫn đi được nhưng chậm (~40%)
-            if stunned then
-                speed = speed * 0.4
-                -- bỏ root nhẹ để velocity ăn
-                if hum.PlatformStand then
-                    hum.PlatformStand = false
-                end
-            elseif horizSpeed > speed * 1.15 then
-                -- lướt/dash nhanh hơn → giữ
-                return
-            end
-
-            hrp.AssemblyLinearVelocity = Vector3.new(dir.X * speed, vel.Y, dir.Z * speed)
-            hrp.CFrame = hrp.CFrame + dir * (speed * 0.25 * dt)
+            local dir = md.Unit
+            -- 16 → nhanh rõ; tăng value = nhanh hơn nữa
+            local speed = math.max(walkSpeed, 1) * 1.75
+            hrp.CFrame = hrp.CFrame + dir * speed * dt
         end)
     end
 
     Tabs.Misc:Toggle({
         Title = "Speed",
-        Desc = "Velocity x1.5 · đi được khi stun (chậm hơn)",
+        Desc = "CFrame only · 16 đã nhanh · tăng = nhanh hơn",
         Value = false,
         Callback = function(state)
             speedEnabled = state
-            if state then
-                StartSmoothSpeed()
-            else
-                StopSmoothSpeed()
-            end
+            if state then StartSmoothSpeed() else StopSmoothSpeed() end
         end
     })
 
     Tabs.Misc:Input({
         Title = "Speed Value",
-        Desc = "16 x1.5 · tăng = nhanh hơn",
+        Desc = "16 = nhanh · 32/50 = rất nhanh",
         Value = "16",
         Placeholder = "16",
         Callback = function(txt)
@@ -2528,6 +2479,7 @@ local success, err = pcall(function()
             end
         end
     })
+
 
     Tabs.Misc:Button({
         Title = "Rejoin",
