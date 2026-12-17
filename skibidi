@@ -34,8 +34,9 @@ local success, err = pcall(function()
     local behindDistance = 6
     local SelectedTargetPlayer = nil
 
-    local targetPositionMode = "Top"
+    local targetPositionMode = "Behind"
     local fixedPovOffset = 0 
+    local bfPhase, bfTimer = 0, 0
     local spinAngle = 0
     local spinSpeed = 2.2
     local autoViewSpecial = true 
@@ -68,6 +69,7 @@ local success, err = pcall(function()
     local function ClearKeybindWait()
         waitingForKeybind = nil
         waitingForKeybindSince = 0
+        pcall(function() if StopAutoFamKill then StopAutoFamKill() end end)
     end
 
     local function RefreshKeybindTitles()
@@ -260,7 +262,14 @@ local success, err = pcall(function()
         end
     end
 
+    local uiOpen = true
+
     local function ToggleUI()
+        uiOpen = not uiOpen
+        if not uiOpen then
+            waitingForKeybind = nil
+            waitingForKeybindSince = 0
+        end
         if Window and Window.Toggle then
             Window:Toggle()
         end
@@ -296,7 +305,7 @@ local success, err = pcall(function()
     ModeTargetBtn.Position = UDim2.new(0.05, 0, 0.31, 0)
     ModeTargetBtn.Size = UDim2.new(0, 55, 0, 25)
     ModeTargetBtn.Font = Enum.Font.SourceSansBold
-    ModeTargetBtn.Text = "Top"
+    ModeTargetBtn.Text = "Behind"
     ModeTargetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     ModeTargetBtn.TextSize = 12
     ModeTargetBtn.Active = true
@@ -527,7 +536,7 @@ local success, err = pcall(function()
     end
 
     local function IsPhysicsMode(mode)
-        return mode == "Top" or mode == "Under" or mode == "Spin" or mode == "Behind" or mode == "Front"
+        return mode == "Under" or mode == "Spin" or mode == "Behind" or mode == "BehindFront"
     end
 
     local function StopTargeting()
@@ -575,7 +584,7 @@ local success, err = pcall(function()
         if not hrp then return end
 
         pcall(function()
-            for _, n in ipairs({"QHub_TargetBP", "QHub_TargetBG"}) do
+            for _, n in ipairs({"QHub_TargetBP", "QHub_TargetBG", "QHub_SpeedBV"}) do
                 local o = hrp:FindFirstChild(n)
                 if o then o:Destroy() end
             end
@@ -583,21 +592,19 @@ local success, err = pcall(function()
 
         if hum then
             pcall(function()
-                hum.PlatformStand = true
-                hum:ChangeState(Enum.HumanoidStateType.Physics)
+                if autoFamKill then
+                    hum.PlatformStand = false
+                else
+                    hum.PlatformStand = true
+                    hum:ChangeState(Enum.HumanoidStateType.Physics)
+                end
             end)
         end
 
         UpdateTargetView()
 
-        T.Behind = RS.Heartbeat:Connect(function(dt)
-            if not targetModeEnabled then
-                pcall(function()
-                    if T.Behind then T.Behind:Disconnect() end
-                end)
-                T.Behind = nil
-                return
-            end
+        local function ApplyTargetCF(dt)
+            if not targetModeEnabled then return false end
 
             local tPlr = SelectedTargetPlayer
             local myChar = LP.Character
@@ -613,50 +620,83 @@ local success, err = pcall(function()
                 RestoreGravity()
                 ResetCamToSelf()
                 task.defer(function() SyncAllTargetUI(false) end)
-                if T.Behind then
-                    T.Behind:Disconnect()
-                    T.Behind = nil
-                end
-                return
+                return false
             end
 
-            if myHum and not myHum.PlatformStand then
-                pcall(function() myHum.PlatformStand = true end)
+            if myHum then
+                if autoFamKill then
+                    pcall(function() myHum.PlatformStand = false end)
+                elseif not myHum.PlatformStand then
+                    pcall(function() myHum.PlatformStand = true end)
+                end
             end
 
             local dist = math.max(0.5, behindDistance or 6)
             local mode = tostring(targetPositionMode or "Behind")
-            local goalCF
 
-            if mode == "Top" then
-                goalCF = CFrame.new(tHrp.Position + Vector3.new(0, dist, 0), tHrp.Position)
+            -- dự đoán theo velocity + ping (nick phụ/ping cao hay bị delay)
+            local vel = tHrp.AssemblyLinearVelocity
+            local ping = 0
+            pcall(function()
+                ping = LP:GetNetworkPing() or 0
+            end)
+            if ping < 0 then ping = 0 end
+            if ping > 1 then ping = 1 end
+            local lead = math.clamp((dt or 0.016) * 1.5 + ping * 0.85, 0.02, 0.35)
+            local basePos = tHrp.Position + Vector3.new(vel.X, math.clamp(vel.Y, -20, 20) * 0.15, vel.Z) * lead
+            local lookVec = tHrp.CFrame.LookVector
+            local lookCF = CFrame.new(basePos, basePos + Vector3.new(lookVec.X, 0, lookVec.Z))
+
+            local goalCF
+            if mode == "BehindFront" then
+                local step = math.clamp(dt or 0.016, 0, 0.05)
+                bfTimer = (bfTimer or 0) + step
+                if bfTimer >= 0.03 then
+                    bfTimer = 0
+                    bfPhase = 1 - (bfPhase or 0)
+                end
+                if (bfPhase or 0) < 0.5 then
+                    goalCF = lookCF * CFrame.new(0, 0, dist)
+                else
+                    local front = lookCF * CFrame.new(0, 0, -dist)
+                    goalCF = CFrame.new(front.Position, basePos)
+                end
             elseif mode == "Under" then
-                goalCF = CFrame.new(tHrp.Position + Vector3.new(0, -dist, 0), tHrp.Position)
+                goalCF = CFrame.new(basePos + Vector3.new(0, -dist, 0), basePos)
             elseif mode == "Spin" then
                 local step = math.clamp(dt or 0.016, 0, 0.05)
                 spinAngle = (spinAngle or 0) + step * (spinSpeed or 3)
                 local ox = math.cos(spinAngle) * dist
                 local oz = math.sin(spinAngle) * dist
-                goalCF = CFrame.new(tHrp.Position + Vector3.new(ox, 0, oz), tHrp.Position)
-            elseif mode == "Front" then
-                local front = tHrp.CFrame * CFrame.new(0, 0, -dist)
-                goalCF = CFrame.new(front.Position, tHrp.Position)
+                goalCF = CFrame.new(basePos + Vector3.new(ox, 0, oz), basePos)
             else
-                goalCF = tHrp.CFrame * CFrame.new(0, 0, dist)
+                goalCF = lookCF * CFrame.new(0, 0, dist)
             end
 
             myHrp.CFrame = goalCF
-            myHrp.AssemblyLinearVelocity = Vector3.zero
+            myHrp.AssemblyLinearVelocity = Vector3.new(vel.X, myHrp.AssemblyLinearVelocity.Y, vel.Z)
             myHrp.AssemblyAngularVelocity = Vector3.zero
 
             if ShouldAutoView() and tHum and Cam.CameraSubject ~= tHum then
                 ViewTargetPlayer(tPlr)
             end
+            return true
+        end
+
+        -- RenderStepped ưu tiên cao: tele bám sát, giảm delay
+        T.Behind = "QHub_TargetFollow"
+        pcall(function()
+            RS:BindToRenderStep("QHub_TargetFollow", Enum.RenderPriority.First.Value, function(dt)
+                if not ApplyTargetCF(dt) then
+                    pcall(function() RS:UnbindFromRenderStep("QHub_TargetFollow") end)
+                    T.Behind = nil
+                end
+            end)
         end)
     end
 
     local syncingMode = false
-    local MODE_LIST = { "Behind", "Top", "Front", "Under", "Spin" }
+    local MODE_LIST = { "Behind", "BehindFront", "Under", "Spin" }
 
     local function NormalizeMode(v)
         if type(v) == "table" then
@@ -680,6 +720,9 @@ local success, err = pcall(function()
         end
         if mode == "Spin" then
             spinAngle = 0
+        end
+        if mode == "BehindFront" then
+            bfPhase, bfTimer = 0, 0
         end
         UpdateTargetView()
         if fromDropdown then return end
@@ -896,19 +939,37 @@ local success, err = pcall(function()
         if lockOnActive then
             ClearLockOn()
             pcall(function()
-                WindUI:Notify({ Title = "Lock On", Content = "Đã bỏ lock", Duration = 1.5 })
+                WindUI:Notify({ Title = "Lock On", Content = "OFF", Duration = 1.5 })
             end)
             return
         end
 
-        local part, plr = GetClosestTargetToMouseFOV(aimFOV or 150, aimWallCheck, aimTeamCheck, aimPart or "Head", GetScreenCenter())
+        local center = GetScreenCenter()
+        local part, plr = GetClosestTargetToMouseFOV(aimFOV or 180, aimWallCheck, aimTeamCheck, aimPart or "Head", center)
         if not plr then
-            part, plr = GetClosestTargetToMouseFOV(250, aimWallCheck, aimTeamCheck, aimPart or "Head", GetMouseScreenPos())
+            part, plr = GetClosestTargetToMouseFOV(320, false, aimTeamCheck, aimPart or "Head", center)
+        end
+        if not plr then
+            -- nearest world player fallback
+            local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+            local best, bestD = nil, math.huge
+            for _, p in ipairs(P:GetPlayers()) do
+                if p ~= LP then
+                    local c = p.Character
+                    local h = c and c:FindFirstChildOfClass("Humanoid")
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if h and r and h.Health > 0 then
+                        local d = myHrp and (r.Position - myHrp.Position).Magnitude or 999
+                        if d < bestD then bestD, best = d, p end
+                    end
+                end
+            end
+            plr = best
         end
 
         if not plr then
             pcall(function()
-                WindUI:Notify({ Title = "Lock On", Content = "Không có target", Duration = 1.5 })
+                WindUI:Notify({ Title = "Lock On", Content = "No target", Duration = 1.5 })
             end)
             return
         end
@@ -919,7 +980,7 @@ local success, err = pcall(function()
         pcall(function()
             WindUI:Notify({
                 Title = "Lock On",
-                Content = "Lock: " .. plr.Name .. " [" .. tostring(lockOnMode) .. "]",
+                Content = plr.Name .. " [" .. tostring(lockOnMode) .. "]",
                 Duration = 2
             })
         end)
@@ -931,18 +992,32 @@ local success, err = pcall(function()
         end)
     end
 
-    RS.Heartbeat:Connect(function()
+    -- Lock On aim loop (mượt, không đụng cảm ứng)
+    RS.RenderStepped:Connect(function(dt)
         if not lockOnActive or not lockOnPlayer then return end
         local tPlr = lockOnPlayer
-        local ok = tPlr and tPlr.Parent
-        local tChar = ok and tPlr.Character
+        if not tPlr or not tPlr.Parent then ClearLockOn() return end
+        local tChar = tPlr.Character
         local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
-        local myChar = LP.Character
-        local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-
-        if not ok or not tHum or tHum.Health <= 0 or not myHum or myHum.Health <= 0 then
+        local myHum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        if not tHum or tHum.Health <= 0 or not myHum or myHum.Health <= 0 then
             ClearLockOn()
+            return
         end
+
+        local part = tChar:FindFirstChild(aimPart or "Head") or tChar:FindFirstChild("HumanoidRootPart")
+        if not part then return end
+
+        UpdateLockOnCorners(part)
+
+        if lockOnMode == "Aim" then
+            local cam = W.CurrentCamera
+            if not cam then return end
+            local alpha = math.clamp(tonumber(aimSmoothness) or 0.25, 0.08, 1)
+            local goal = CFrame.lookAt(cam.CFrame.Position, part.Position)
+            cam.CFrame = cam.CFrame:Lerp(goal, alpha)
+        end
+        -- Silent: metamethod + silent aim đã xử lý
     end)
 
     P.PlayerRemoving:Connect(function(plr)
@@ -1060,8 +1135,7 @@ local success, err = pcall(function()
         Target = Window:Tab({ Title = "Target", Icon = "target" }),
         ESP = Window:Tab({ Title = "ESP", Icon = "eye" }),
         FixLag = Window:Tab({ Title = "Fix Lag", Icon = "zap" }),
-        Misc = Window:Tab({ Title = "Misc", Icon = "move" }),
-        Language = Window:Tab({ Title = "Language", Icon = "globe" })
+        Misc = Window:Tab({ Title = "Misc", Icon = "move" })
     }
 
     Tabs.Info:Paragraph({
@@ -1072,6 +1146,12 @@ local success, err = pcall(function()
     local function CleanupQHub()
         if hubDestroyed then return end
         hubDestroyed = true
+        uiOpen = false
+        waitingForKeybind = nil
+        waitingForKeybindSince = 0
+        pcall(function()
+            menuKeybind, flyKeybind, targetKeybind, tpAllKeybind, lockOnKeybind = nil, nil, nil, nil, nil
+        end)
         pcall(function()
             targetModeEnabled = false
             lockOnActive = false
@@ -1779,8 +1859,8 @@ local success, err = pcall(function()
 
     ModeDropdownObj = Tabs.Target:Dropdown({
         Title = "Target Position Mode",
-        Values = {"Behind", "Top", "Front", "Under", "Spin"},
-        Value = "Top",
+        Values = {"Behind", "BehindFront", "Under", "Spin"},
+        Value = "Behind",
         Callback = function(v)
             if syncingMode then return end
             SetTargetMode(v, true)
@@ -1879,6 +1959,224 @@ local success, err = pcall(function()
         Callback = function(txt)
             if syncingNum then return end
             UpdateBehindDistance(txt, false)
+        end
+    })
+
+    -- Auto Fam Kill: BehindFront + skill 1-4 (0.5s) → next target on death
+    local autoFamKill = false
+    local autoFamConn = nil
+    local autoFamSkillIdx = 1
+    local autoFamLastSkill = 0
+
+    local function FamIsAlive(plr)
+        if not plr or not plr.Parent then return false end
+        local char = plr.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        return hum and hum.Health > 0 and char:FindFirstChild("HumanoidRootPart") ~= nil
+    end
+
+    local function FamPickNextTarget()
+        local myChar = LP.Character
+        local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        local best, bestD = nil, math.huge
+        for _, plr in ipairs(P:GetPlayers()) do
+            if plr ~= LP and FamIsAlive(plr) then
+                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                local d = myHrp and (hrp.Position - myHrp.Position).Magnitude or 0
+                if d < bestD then
+                    bestD = d
+                    best = plr
+                end
+            end
+        end
+        return best
+    end
+
+    local function FamPressKey(key)
+        -- TSB skill: Communicate KeyPress (không VirtualInput)
+        local char = LP.Character
+        if not char then return end
+        local comm = char:FindFirstChild("Communicate")
+        if comm and comm.FireServer then
+            pcall(function()
+                comm:FireServer({ Goal = "KeyPress", Key = key })
+            end)
+            pcall(function()
+                comm:FireServer({
+                    [1] = {
+                        Goal = "KeyPress",
+                        Key = key,
+                    }
+                })
+            end)
+            task.delay(0.06, function()
+                pcall(function()
+                    if char.Parent and comm.Parent then
+                        comm:FireServer({ Goal = "KeyRelease", Key = key })
+                    end
+                end)
+            end)
+        end
+    end
+
+    local function FamUseSkillSlot(slot)
+        -- slot 1-4: phím số + Console Move tool trong backpack/character
+        local keys = {
+            Enum.KeyCode.One,
+            Enum.KeyCode.Two,
+            Enum.KeyCode.Three,
+            Enum.KeyCode.Four,
+        }
+        local key = keys[((slot - 1) % 4) + 1]
+        FamPressKey(key)
+
+        local char = LP.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local comm = char:FindFirstChild("Communicate")
+        local tools = {}
+        pcall(function()
+            for _, t in ipairs(char:GetChildren()) do
+                if t:IsA("Tool") then table.insert(tools, t) end
+            end
+            local bp = LP:FindFirstChild("Backpack")
+            if bp then
+                for _, t in ipairs(bp:GetChildren()) do
+                    if t:IsA("Tool") then table.insert(tools, t) end
+                end
+            end
+        end)
+        -- ưu tiên tool theo thứ tự; slot lấy tool tương ứng nếu có
+        local tool = tools[slot] or tools[((slot - 1) % math.max(#tools, 1)) + 1]
+        if tool and hum then
+            pcall(function() hum:EquipTool(tool) end)
+            pcall(function() tool:Activate() end)
+            if comm and comm.FireServer then
+                pcall(function()
+                    comm:FireServer({ Goal = "Console Move", Tool = tool })
+                end)
+                pcall(function()
+                    comm:FireServer({
+                        [1] = {
+                            Goal = "Console Move",
+                            Tool = tool,
+                        }
+                    })
+                end)
+            end
+        end
+    end
+
+    local function FamNormalAttack()
+        -- TSB đánh thường qua Communicate, không đụng chuột/cảm ứng
+        local char = LP.Character
+        local comm = char and char:FindFirstChild("Communicate")
+        if not (comm and comm.FireServer) then return end
+        pcall(function()
+            comm:FireServer({ Goal = "LeftClick" })
+        end)
+        pcall(function()
+            comm:FireServer({ Goal = "Console LeftClick" })
+        end)
+        pcall(function()
+            local tool = char:FindFirstChildOfClass("Tool")
+            if tool then
+                comm:FireServer({ Goal = "Console Move", Tool = tool })
+            end
+        end)
+    end
+
+    local function StopAutoFamKill()
+        autoFamKill = false
+        if autoFamConn then
+            pcall(function() autoFamConn:Disconnect() end)
+            autoFamConn = nil
+        end
+    end
+
+    local autoFamLastHit = 0
+
+    local function StartAutoFamKill()
+        if autoFamConn then return end
+        autoFamSkillIdx = 1
+        autoFamLastSkill = 0
+        autoFamLastHit = 0
+        targetPositionMode = "Spin"
+        spinAngle = 0
+        pcall(function()
+            if ModeDropdownObj and ModeDropdownObj.Select then
+                ModeDropdownObj:Select("Spin")
+            end
+            if ModeTargetBtn then ModeTargetBtn.Text = "Spin" end
+        end)
+
+        autoFamConn = RS.Heartbeat:Connect(function()
+            if not autoFamKill or hubDestroyed then
+                StopAutoFamKill()
+                return
+            end
+
+            local t = SelectedTargetPlayer
+            if not FamIsAlive(t) then
+                local nxt = FamPickNextTarget()
+                if nxt then
+                    targetModeEnabled = true
+                    StartTargetingPlayer(nxt, true)
+                else
+                    return
+                end
+            else
+                if not targetModeEnabled or SelectedTargetPlayer ~= t then
+                    targetModeEnabled = true
+                    StartTargetingPlayer(t, true)
+                end
+                if targetPositionMode ~= "Spin" then
+                    targetPositionMode = "Spin"
+                end
+            end
+
+            local now = os.clock()
+            -- skills 1-4 mỗi 0.20s
+            if now - autoFamLastSkill >= 0.20 then
+                autoFamLastSkill = now
+                local slot = ((autoFamSkillIdx - 1) % 4) + 1
+                autoFamSkillIdx = autoFamSkillIdx + 1
+                FamUseSkillSlot(slot)
+            end
+            -- đánh thường 0.35s / lần (Communicate only)
+            if now - autoFamLastHit >= 0.35 then
+                autoFamLastHit = now
+                FamNormalAttack()
+            end
+        end)
+    end
+
+    Tabs.Target:Toggle({
+        Title = "Auto Fam Kill",
+        Value = false,
+        Callback = function(state)
+            autoFamKill = state
+            if state then
+                StartAutoFamKill()
+                local nxt = FamPickNextTarget()
+                if nxt then
+                    StartTargetingPlayer(nxt, true)
+                end
+            else
+                StopAutoFamKill()
+                targetModeEnabled = false
+                SelectedTargetPlayer = nil
+                pcall(function()
+                    if StopTargeting then StopTargeting() end
+                end)
+                pcall(function()
+                    RestoreGravity()
+                    ResetCamToSelf()
+                end)
+                task.defer(function()
+                    pcall(function() SyncAllTargetUI(false) end)
+                end)
+            end
         end
     })
 
@@ -2374,204 +2672,45 @@ local success, err = pcall(function()
     })
 
 
-    local LANG_LIST = {
-        { id = "en", name = "English" },
-        { id = "vi", name = "Tiếng Việt" },
-        { id = "zh", name = "中文 (Chinese)" },
-        { id = "zh-tw", name = "繁體中文 (Traditional Chinese)" },
-        { id = "ja", name = "日本語 (Japanese)" },
-        { id = "ko", name = "한국어 (Korean)" },
-        { id = "th", name = "ไทย (Thai)" },
-        { id = "id", name = "Bahasa Indonesia" },
-        { id = "ms", name = "Bahasa Melayu" },
-        { id = "tl", name = "Filipino (Tagalog)" },
-        { id = "hi", name = "हिन्दी (Hindi)" },
-        { id = "ar", name = "العربية (Arabic)" },
-        { id = "ru", name = "Русский (Russian)" },
-        { id = "uk", name = "Українська (Ukrainian)" },
-        { id = "es", name = "Español (Spanish)" },
-        { id = "pt", name = "Português (Portuguese)" },
-        { id = "fr", name = "Français (French)" },
-        { id = "de", name = "Deutsch (German)" },
-        { id = "it", name = "Italiano (Italian)" },
-        { id = "tr", name = "Türkçe (Turkish)" },
-        { id = "pl", name = "Polski (Polish)" },
-        { id = "nl", name = "Nederlands (Dutch)" },
-        { id = "sv", name = "Svenska (Swedish)" },
-        { id = "no", name = "Norsk (Norwegian)" },
-        { id = "da", name = "Dansk (Danish)" },
-        { id = "fi", name = "Suomi (Finnish)" },
-        { id = "el", name = "Ελληνικά (Greek)" },
-        { id = "he", name = "עברית (Hebrew)" },
-        { id = "ro", name = "Română (Romanian)" },
-        { id = "cs", name = "Čeština (Czech)" },
-        { id = "hu", name = "Magyar (Hungarian)" },
-        { id = "bn", name = "বাংলা (Bengali)" },
-        { id = "ur", name = "اردو (Urdu)" },
-        { id = "fa", name = "فارسی (Persian)" },
-        { id = "my", name = "မြန်မာ (Burmese)" },
-        { id = "km", name = "ភាសាខ្មែរ (Khmer)" },
-        { id = "lo", name = "ລາວ (Lao)" },
-    }
 
     local currentLang = "vi"
-    local LANG_UI = {
-        en = { Info="Info", Aim="Aim", TP="TP All", Target="Target", ESP="ESP", FixLag="Fix Lag", Misc="Misc", Language="Language", Applied="Language applied" },
-        vi = { Info="Thông tin", Aim="Aim", TP="TP All", Target="Target", ESP="ESP", FixLag="Giảm Lag", Misc="Khác", Language="Ngôn ngữ", Applied="Đã đổi ngôn ngữ" },
-        zh = { Info="信息", Aim="瞄准", TP="全体传送", Target="目标", ESP="透视", FixLag="减少延迟", Misc="杂项", Language="语言", Applied="语言已应用" },
-        ["zh-tw"] = { Info="資訊", Aim="瞄準", TP="全體傳送", Target="目標", ESP="透視", FixLag="減少延遲", Misc="其他", Language="語言", Applied="語言已套用" },
-        ja = { Info="情報", Aim="エイム", TP="全員TP", Target="ターゲット", ESP="ESP", FixLag="ラグ軽減", Misc="その他", Language="言語", Applied="言語を適用しました" },
-        ko = { Info="정보", Aim="에임", TP="전체 TP", Target="타겟", ESP="ESP", FixLag="렉 감소", Misc="기타", Language="언어", Applied="언어 적용됨" },
-        th = { Info="ข้อมูล", Aim="เล็ง", TP="วาร์ปทั้งหมด", Target="เป้าหมาย", ESP="ESP", FixLag="ลดแลค", Misc="อื่นๆ", Language="ภาษา", Applied="เปลี่ยนภาษาแล้ว" },
-        id = { Info="Info", Aim="Aim", TP="TP Semua", Target="Target", ESP="ESP", FixLag="Perbaiki Lag", Misc="Lainnya", Language="Bahasa", Applied="Bahasa diterapkan" },
-        ms = { Info="Info", Aim="Aim", TP="TP Semua", Target="Sasaran", ESP="ESP", FixLag="Baiki Lag", Misc="Lain-lain", Language="Bahasa", Applied="Bahasa digunakan" },
-        tl = { Info="Impormasyon", Aim="Aim", TP="TP Lahat", Target="Target", ESP="ESP", FixLag="Ayusin Lag", Misc="Iba pa", Language="Wika", Applied="Nailapat ang wika" },
-        hi = { Info="जानकारी", Aim="निशाना", TP="सभी TP", Target="लक्ष्य", ESP="ESP", FixLag="लैग कम करें", Misc="अन्य", Language="भाषा", Applied="भाषा लागू" },
-        ar = { Info="معلومات", Aim="تصويب", TP="نقل الجميع", Target="هدف", ESP="ESP", FixLag="تقليل اللاق", Misc="أخرى", Language="اللغة", Applied="تم تطبيق اللغة" },
-        ru = { Info="Инфо", Aim="Прицел", TP="ТП Всех", Target="Цель", ESP="ESP", FixLag="Фикс лага", Misc="Разное", Language="Язык", Applied="Язык применён" },
-        uk = { Info="Інфо", Aim="Приціл", TP="ТП Усіх", Target="Ціль", ESP="ESP", FixLag="Фікс лагу", Misc="Інше", Language="Мова", Applied="Мову застосовано" },
-        es = { Info="Info", Aim="Apuntar", TP="TP Todos", Target="Objetivo", ESP="ESP", FixLag="Reducir Lag", Misc="Varios", Language="Idioma", Applied="Idioma aplicado" },
-        pt = { Info="Info", Aim="Mira", TP="TP Todos", Target="Alvo", ESP="ESP", FixLag="Corrigir Lag", Misc="Outros", Language="Idioma", Applied="Idioma aplicado" },
-        fr = { Info="Info", Aim="Visée", TP="TP Tous", Target="Cible", ESP="ESP", FixLag="Réduire Lag", Misc="Divers", Language="Langue", Applied="Langue appliquée" },
-        de = { Info="Info", Aim="Aim", TP="TP Alle", Target="Ziel", ESP="ESP", FixLag="Lag Fix", Misc="Sonstiges", Language="Sprache", Applied="Sprache übernommen" },
-        it = { Info="Info", Aim="Mira", TP="TP Tutti", Target="Bersaglio", ESP="ESP", FixLag="Riduci Lag", Misc="Varie", Language="Lingua", Applied="Lingua applicata" },
-        tr = { Info="Bilgi", Aim="Nişan", TP="Herkesi TP", Target="Hedef", ESP="ESP", FixLag="Lag Düzelt", Misc="Diğer", Language="Dil", Applied="Dil uygulandı" },
-        pl = { Info="Info", Aim="Celowanie", TP="TP Wszyscy", Target="Cel", ESP="ESP", FixLag="Napraw Lag", Misc="Inne", Language="Język", Applied="Język zastosowany" },
-        nl = { Info="Info", Aim="Richten", TP="TP Allen", Target="Doel", ESP="ESP", FixLag="Lag Fix", Misc="Overig", Language="Taal", Applied="Taal toegepast" },
-        sv = { Info="Info", Aim="Sikte", TP="TP Alla", Target="Mål", ESP="ESP", FixLag="Fixa Lag", Misc="Övrigt", Language="Språk", Applied="Språk tillämpat" },
-        no = { Info="Info", Aim="Sikte", TP="TP Alle", Target="Mål", ESP="ESP", FixLag="Fiks Lag", Misc="Annet", Language="Språk", Applied="Språk brukt" },
-        da = { Info="Info", Aim="Sigt", TP="TP Alle", Target="Mål", ESP="ESP", FixLag="Fix Lag", Misc="Andet", Language="Sprog", Applied="Sprog anvendt" },
-        fi = { Info="Tiedot", Aim="Tähtäys", TP="TP Kaikki", Target="Kohde", ESP="ESP", FixLag="Korjaa Lag", Misc="Muut", Language="Kieli", Applied="Kieli käytössä" },
-        el = { Info="Πληροφορίες", Aim="Στόχευση", TP="TP Όλοι", Target="Στόχος", ESP="ESP", FixLag="Διόρθωση Lag", Misc="Άλλα", Language="Γλώσσα", Applied="Η γλώσσα εφαρμόστηκε" },
-        he = { Info="מידע", Aim="כוונה", TP="שגר את כולם", Target="מטרה", ESP="ESP", FixLag="תיקון לאג", Misc="אחר", Language="שפה", Applied="השפה הוחלה" },
-        ro = { Info="Info", Aim="Țintire", TP="TP Toți", Target="Țintă", ESP="ESP", FixLag="Repară Lag", Misc="Altele", Language="Limbă", Applied="Limba aplicată" },
-        cs = { Info="Info", Aim="Míření", TP="TP Všichni", Target="Cíl", ESP="ESP", FixLag="Opravit Lag", Misc="Ostatní", Language="Jazyk", Applied="Jazyk použit" },
-        hu = { Info="Infó", Aim="Célzás", TP="TP Összes", Target="Cél", ESP="ESP", FixLag="Lag javítás", Misc="Egyéb", Language="Nyelv", Applied="Nyelv alkalmazva" },
-        bn = { Info="তথ্য", Aim="লক্ষ্য", TP="সব TP", Target="টার্গেট", ESP="ESP", FixLag="ল্যাগ কমান", Misc="অন্যান্য", Language="ভাষা", Applied="ভাষা প্রয়োগ" },
-        ur = { Info="معلومات", Aim="نشانہ", TP="سب TP", Target="ہدف", ESP="ESP", FixLag="لیگ کم کریں", Misc="دیگر", Language="زبان", Applied="زبان لاگو" },
-        fa = { Info="اطلاعات", Aim="نشانه‌گیری", TP="تلپورت همه", Target="هدف", ESP="ESP", FixLag="کاهش لگ", Misc="سایر", Language="زبان", Applied="زبان اعمال شد" },
-        my = { Info="အချက်အလက်", Aim="ချိန်", TP="အားလုံး TP", Target="ပစ်မှတ်", ESP="ESP", FixLag="Lag လျှော့", Misc="အခြား", Language="ဘာသာစကား", Applied="ဘာသာစကား သုံးပြီး" },
-        km = { Info="ព័ត៌មាន", Aim="តម្រង់", TP="TP ទាំងអស់", Target="គោលដៅ", ESP="ESP", FixLag="កាត់បន្ថយ Lag", Misc="ផ្សេងទៀត", Language="ភាសា", Applied="បានអនុវត្តភាសា" },
-        lo = { Info="ຂໍ້ມູນ", Aim="ເລ็ง", TP="TP ທັງໝົດ", Target="ເປົ້າໝາຍ", ESP="ESP", FixLag="ຫຼຸດ Lag", Misc="ອື່ນໆ", Language="ພາສາ", Applied="ໃຊ້ພາສາແລ້ວ" },
-    }
-
-    local function GetLangPack(id)
-        return LANG_UI[id] or LANG_UI.en
-    end
-
-    local function GetFilteredLangNames(query)
-        query = string.lower(tostring(query or ""))
-        local names = {}
-        for _, item in ipairs(LANG_LIST) do
-            local label = item.name
-            if query == ""
-                or string.find(string.lower(label), query, 1, true)
-                or string.find(string.lower(item.id), query, 1, true) then
-                table.insert(names, label)
-            end
+    local function ApplySimpleLang(lang)
+        currentLang = lang
+        local titles
+        if lang == "en" then
+            titles = { Info="Info", Aim="Aim", TP="TP All", Target="Target", ESP="ESP", FixLag="Fix Lag", Misc="Misc" }
+        else
+            titles = { Info="Thông tin", Aim="Aim", TP="TP All", Target="Target", ESP="ESP", FixLag="Giảm Lag", Misc="Khác" }
         end
-        if #names == 0 then
-            table.insert(names, "(no results)")
-        end
-        return names
-    end
-
-    local function FindLangIdByName(name)
-        name = tostring(name or "")
-        for _, item in ipairs(LANG_LIST) do
-            if item.name == name then
-                return item.id
-            end
-        end
-        local q = string.lower(name)
-        for _, item in ipairs(LANG_LIST) do
-            if string.find(string.lower(item.name), q, 1, true) then
-                return item.id
-            end
-        end
-        return nil
-    end
-
-    local function ApplyLanguage(langId)
-        currentLang = langId or "en"
-        local pack = GetLangPack(currentLang)
-        local keyMap = {
-            Info = pack.Info,
-            Aim = pack.Aim,
-            TP = pack.TP,
-            Target = pack.Target,
-            ESP = pack.ESP,
-            FixLag = pack.FixLag,
-            Misc = pack.Misc,
-            Language = pack.Language,
-        }
-        for key, title in pairs(keyMap) do
+        for key, title in pairs(titles) do
             local tab = Tabs[key]
             if tab then
                 pcall(function()
-                    if tab.SetTitle then
-                        tab:SetTitle(title)
-                    elseif tab.Title ~= nil then
-                        tab.Title = title
-                    end
+                    if tab.SetTitle then tab:SetTitle(title)
+                    elseif tab.Title ~= nil then tab.Title = title end
                 end)
             end
         end
         pcall(function()
-            local display = currentLang
-            for _, item in ipairs(LANG_LIST) do
-                if item.id == currentLang then
-                    display = item.name
-                    break
-                end
-            end
             if WindUI and WindUI.Notify then
                 WindUI:Notify({
                     Title = "QY HUB",
-                    Content = tostring(pack.Applied or "Language applied") .. ": " .. tostring(display),
+                    Content = (lang == "en") and "Language: English" or "Ngôn ngữ: Tiếng Việt",
                     Duration = 2
                 })
             end
         end)
     end
 
-    local LangDropdownObj = nil
-
-    Tabs.Language:Paragraph({
+    Tabs.Info:Dropdown({
         Title = "Language / Ngôn ngữ",
-    })
-
-    Tabs.Language:Input({
-        Title = "Search Language",
-        Value = "",
-        Placeholder = "english, việt, 中文, japan...",
-        Callback = function(txt)
-            local filtered = GetFilteredLangNames(txt)
-            if LangDropdownObj then
-                pcall(function()
-                    if LangDropdownObj.Refresh then
-                        LangDropdownObj:Refresh(filtered)
-                    elseif LangDropdownObj.SetValues then
-                        LangDropdownObj:SetValues(filtered)
-                    elseif LangDropdownObj.Clear and LangDropdownObj.Add then
-                        LangDropdownObj:Clear()
-                        for _, n in ipairs(filtered) do
-                            LangDropdownObj:Add(n)
-                        end
-                    end
-                end)
-            end
-        end
-    })
-
-    LangDropdownObj = Tabs.Language:Dropdown({
-        Title = "Select Language",
-        Values = GetFilteredLangNames(""),
+        Values = { "Tiếng Việt", "English" },
         Value = "Tiếng Việt",
         Callback = function(v)
-            local id = FindLangIdByName(v)
-            if id then
-                ApplyLanguage(id)
+            if v == "English" then
+                ApplySimpleLang("en")
+            else
+                ApplySimpleLang("vi")
             end
         end
     })
@@ -2657,6 +2796,7 @@ local success, err = pcall(function()
         end
 
         if waitingForKeybind then return end
+        if hubDestroyed then return end
 
         if tick() - lastKeybindAssignAt < 0.25 then return end
 
@@ -2666,6 +2806,9 @@ local success, err = pcall(function()
             pcall(ToggleUI)
             return
         end
+
+        -- UI tắt: không chèn / không dùng hotkey khác
+        if not uiOpen then return end
 
         if KeyMatches(tpAllKeybind, key) then
             local newState = not tpAllEnabled
