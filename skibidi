@@ -6,7 +6,6 @@ local success, err = pcall(function()
         Author = "by Quy",
         Icon = "zap",
         Size = UDim2.fromOffset(560, 400),
-        ToggleKey = Enum.KeyCode.LeftControl,
         Transparent = false,
         Folder = "QYHub",
     })
@@ -29,6 +28,28 @@ local success, err = pcall(function()
     local Cam = W.CurrentCamera
     local T = {}
 
+    -- Khai báo trước (forward declaration) để mọi hàm phía dưới thấy đúng biến local, không phải global nil
+    local hubDestroyed = false
+    local ToggleFly
+    local TracerGui
+    local ESPData = {}
+    local ClearPlayerESP
+    local fixLag40Enabled = false
+    local fixLag40Conn = nil
+    local hookRawMeta, hookOldIndex = nil, nil
+
+    local Conns = {}
+    local function Track(conn)
+        Conns[#Conns + 1] = conn
+        return conn
+    end
+
+    local function KeyCodeToName(kc)
+        if kc == nil then return "OFF" end
+        if typeof(kc) == "EnumItem" then return kc.Name end
+        return tostring(kc)
+    end
+
     local flySpeed = 50
     local infJumpEnabled, noclipEnabled, flyEnabled = false, false, false
     local behindDistance = 6
@@ -36,7 +57,6 @@ local success, err = pcall(function()
 
     local targetPositionMode = "Behind"
     local fixedPovOffset = 0 
-    local bfPhase, bfTimer = 0, 0
     local spinAngle = 0
     local spinSpeed = 2.2
     local autoViewSpecial = true 
@@ -69,7 +89,6 @@ local success, err = pcall(function()
     local function ClearKeybindWait()
         waitingForKeybind = nil
         waitingForKeybindSince = 0
-        pcall(function() if StopAutoFamKill then StopAutoFamKill() end end)
     end
 
     local function RefreshKeybindTitles()
@@ -97,12 +116,6 @@ local success, err = pcall(function()
     local lockOnMode = "Aim" 
     local LockOnCornerGui = nil
     local lockOnCorners = {} 
-
-    local function KeyCodeToName(kc)
-        if kc == nil then return "OFF" end
-        if typeof(kc) == "EnumItem" then return kc.Name end
-        return tostring(kc)
-    end
 
     local function KeyMatches(bind, key)
         if bind == nil or key == nil then return false end
@@ -133,11 +146,6 @@ local success, err = pcall(function()
             menuKeybind = key
             if menuKeybindBtn and menuKeybindBtn.SetTitle then
                 pcall(function() menuKeybindBtn:SetTitle("Menu Hotkey: [" .. name .. "]") end)
-            end
-            if key then
-                pcall(function()
-                    if Window.SetToggleKey then Window:SetToggleKey(key) end
-                end)
             end
         elseif which == "lockon" then
             lockOnKeybind = key
@@ -251,7 +259,7 @@ local success, err = pcall(function()
     end
 
     local function ShouldAutoView()
-        return autoViewSpecial and (targetPositionMode == "Under" or targetPositionMode == "Spin")
+        return autoViewSpecial and (targetPositionMode == "Under" or targetPositionMode == "Top" or targetPositionMode == "Spin")
     end
 
     local function UpdateTargetView()
@@ -519,7 +527,7 @@ local success, err = pcall(function()
             local hum = char:FindFirstChildOfClass("Humanoid")
             local hrp = char:FindFirstChild("HumanoidRootPart")
             if hrp then
-                for _, n in ipairs({"QHub_TargetBP", "QHub_TargetBG", "QHub_SpeedBV"}) do
+                for _, n in ipairs({"QHub_TargetBP", "QHub_TargetBG", "QHub_SpeedBV", "QHub_TargetVF", "QHub_TargetAtt"}) do
                     local o = hrp:FindFirstChild(n)
                     if o then o:Destroy() end
                 end
@@ -536,7 +544,7 @@ local success, err = pcall(function()
     end
 
     local function IsPhysicsMode(mode)
-        return mode == "Under" or mode == "Spin" or mode == "Behind" or mode == "BehindFront"
+        return mode == "Under" or mode == "Top" or mode == "Spin" or mode == "Behind"
     end
 
     local function StopTargeting()
@@ -554,6 +562,31 @@ local success, err = pcall(function()
         SelectedTargetPlayer = nil
         RestoreGravity()
         ResetCamToSelf()
+    end
+
+    -- CHƯA hiệu chuẩn trong TSB: tốc độ lọc velocity của target (1/giây) và quãng dự đoán tối đa (studs)
+    local TARGET_VEL_SMOOTH_RATE = 10
+    local TARGET_LEAD_MAX_DIST = 4
+
+    -- Triệt tiêu trọng lực lên nhân vật mình: PlatformStand vẫn chịu gravity, mỗi physics step rơi một đoạn
+    -- rồi bị ghi CFrame kéo lại, gây rung. VectorForce bù đúng bằng khối lượng * gravity.
+    local function EnsureAntiGravity(hrp)
+        local att = hrp:FindFirstChild("QHub_TargetAtt")
+        if not att then
+            att = Instance.new("Attachment")
+            att.Name = "QHub_TargetAtt"
+            att.Parent = hrp
+        end
+        local vf = hrp:FindFirstChild("QHub_TargetVF")
+        if not vf then
+            vf = Instance.new("VectorForce")
+            vf.Name = "QHub_TargetVF"
+            vf.Attachment0 = att
+            vf.RelativeTo = Enum.ActuatorRelativeTo.World
+            vf.ApplyAtCenterOfMass = true
+            vf.Parent = hrp
+        end
+        vf.Force = Vector3.new(0, hrp.AssemblyMass * W.Gravity, 0)
     end
 
     local function StartTargetingPlayer(plr, forceEnable)
@@ -584,7 +617,7 @@ local success, err = pcall(function()
         if not hrp then return end
 
         pcall(function()
-            for _, n in ipairs({"QHub_TargetBP", "QHub_TargetBG", "QHub_SpeedBV"}) do
+            for _, n in ipairs({"QHub_TargetBP", "QHub_TargetBG", "QHub_SpeedBV", "QHub_TargetVF", "QHub_TargetAtt"}) do
                 local o = hrp:FindFirstChild(n)
                 if o then o:Destroy() end
             end
@@ -592,16 +625,14 @@ local success, err = pcall(function()
 
         if hum then
             pcall(function()
-                if autoFamKill then
-                    hum.PlatformStand = false
-                else
-                    hum.PlatformStand = true
-                    hum:ChangeState(Enum.HumanoidStateType.Physics)
-                end
+                hum.PlatformStand = true
+                hum:ChangeState(Enum.HumanoidStateType.Physics)
             end)
         end
 
         UpdateTargetView()
+
+        local velSmooth = nil
 
         local function ApplyTargetCF(dt)
             if not targetModeEnabled then return false end
@@ -624,9 +655,7 @@ local success, err = pcall(function()
             end
 
             if myHum then
-                if autoFamKill then
-                    pcall(function() myHum.PlatformStand = false end)
-                elseif not myHum.PlatformStand then
+                if not myHum.PlatformStand then
                     pcall(function() myHum.PlatformStand = true end)
                 end
             end
@@ -634,8 +663,15 @@ local success, err = pcall(function()
             local dist = math.max(0.5, behindDistance or 6)
             local mode = tostring(targetPositionMode or "Behind")
 
-            -- dự đoán theo velocity + ping (nick phụ/ping cao hay bị delay)
-            local vel = tHrp.AssemblyLinearVelocity
+            local step = math.clamp(dt or 0.016, 0.001, 0.05)
+
+            -- lọc velocity: velocity của nhân vật remote nhảy theo từng gói mạng, dùng thẳng gây rung và lệch
+            local rawVel = tHrp.AssemblyLinearVelocity
+            if velSmooth == nil then velSmooth = rawVel end
+            velSmooth = velSmooth:Lerp(rawVel, 1 - math.exp(-TARGET_VEL_SMOOTH_RATE * step))
+            local vel = velSmooth
+
+            -- dự đoán theo velocity đã lọc + ping, giới hạn quãng bù để knockback không kéo mình đi xa
             local ping = 0
             pcall(function()
                 ping = LP:GetNetworkPing() or 0
@@ -643,28 +679,26 @@ local success, err = pcall(function()
             if ping < 0 then ping = 0 end
             if ping > 1 then ping = 1 end
             local lead = math.clamp((dt or 0.016) * 1.5 + ping * 0.85, 0.02, 0.35)
-            local basePos = tHrp.Position + Vector3.new(vel.X, math.clamp(vel.Y, -20, 20) * 0.15, vel.Z) * lead
+            local leadVec = Vector3.new(vel.X, math.clamp(vel.Y, -20, 20) * 0.15, vel.Z) * lead
+            local leadMag = leadVec.Magnitude
+            if leadMag ~= leadMag or leadMag == math.huge then
+                leadVec = Vector3.zero
+            elseif leadMag > TARGET_LEAD_MAX_DIST then
+                leadVec = leadVec.Unit * TARGET_LEAD_MAX_DIST
+            end
+            local basePos = tHrp.Position + leadVec
             local lookVec = tHrp.CFrame.LookVector
             local lookCF = CFrame.new(basePos, basePos + Vector3.new(lookVec.X, 0, lookVec.Z))
 
             local goalCF
-            if mode == "BehindFront" then
-                local step = math.clamp(dt or 0.016, 0, 0.05)
-                bfTimer = (bfTimer or 0) + step
-                if bfTimer >= 0.03 then
-                    bfTimer = 0
-                    bfPhase = 1 - (bfPhase or 0)
-                end
-                if (bfPhase or 0) < 0.5 then
-                    goalCF = lookCF * CFrame.new(0, 0, dist)
-                else
-                    local front = lookCF * CFrame.new(0, 0, -dist)
-                    goalCF = CFrame.new(front.Position, basePos)
-                end
+            -- Top/Under nhìn thẳng lên/xuống: CFrame.new(pos, lookAt) dùng up (0,1,0) song song hướng nhìn nên hướng xoay bị lật ngẫu nhiên.
+            -- Dùng up cố định vuông góc để hướng xoay ổn định.
+            local verticalUp = Vector3.new(0, 0, 1)
+            if mode == "Top" then
+                goalCF = CFrame.lookAt(basePos + Vector3.new(0, dist, 0), basePos, verticalUp)
             elseif mode == "Under" then
-                goalCF = CFrame.new(basePos + Vector3.new(0, -dist, 0), basePos)
+                goalCF = CFrame.lookAt(basePos + Vector3.new(0, -dist, 0), basePos, verticalUp)
             elseif mode == "Spin" then
-                local step = math.clamp(dt or 0.016, 0, 0.05)
                 spinAngle = (spinAngle or 0) + step * (spinSpeed or 3)
                 local ox = math.cos(spinAngle) * dist
                 local oz = math.sin(spinAngle) * dist
@@ -673,8 +707,9 @@ local success, err = pcall(function()
                 goalCF = lookCF * CFrame.new(0, 0, dist)
             end
 
+            EnsureAntiGravity(myHrp)
             myHrp.CFrame = goalCF
-            myHrp.AssemblyLinearVelocity = Vector3.new(vel.X, myHrp.AssemblyLinearVelocity.Y, vel.Z)
+            myHrp.AssemblyLinearVelocity = Vector3.new(vel.X, math.clamp(vel.Y, -20, 20), vel.Z)
             myHrp.AssemblyAngularVelocity = Vector3.zero
 
             if ShouldAutoView() and tHum and Cam.CameraSubject ~= tHum then
@@ -696,7 +731,7 @@ local success, err = pcall(function()
     end
 
     local syncingMode = false
-    local MODE_LIST = { "Behind", "BehindFront", "Under", "Spin" }
+    local MODE_LIST = { "Behind", "Top", "Under", "Spin" }
 
     local function NormalizeMode(v)
         if type(v) == "table" then
@@ -720,9 +755,6 @@ local success, err = pcall(function()
         end
         if mode == "Spin" then
             spinAngle = 0
-        end
-        if mode == "BehindFront" then
-            bfPhase, bfTimer = 0, 0
         end
         UpdateTargetView()
         if fromDropdown then return end
@@ -761,13 +793,13 @@ local success, err = pcall(function()
         UpdateTargetView()
     end)
 
-    P.PlayerRemoving:Connect(function(plr)
+    Track(P.PlayerRemoving:Connect(function(plr)
         if SelectedTargetPlayer == plr then
             targetModeEnabled = false
             StopTargeting()
             SyncAllTargetUI(false)
         end
-    end)
+    end))
 
     local function IsVisiblePart(targetPart, wallCheckEnabled)
         if not wallCheckEnabled or not targetPart then return true end
@@ -992,8 +1024,9 @@ local success, err = pcall(function()
         end)
     end
 
-    -- Lock On aim loop (mượt, không đụng cảm ứng)
-    RS.RenderStepped:Connect(function(dt)
+    -- Lock On validation loop: kiểm tra target còn sống và vẽ corner. Việc xoay camera do vòng lặp aim chính xử lý.
+    Track(RS.RenderStepped:Connect(function(dt)
+        if hubDestroyed then return end
         if not lockOnActive or not lockOnPlayer then return end
         local tPlr = lockOnPlayer
         if not tPlr or not tPlr.Parent then ClearLockOn() return end
@@ -1005,24 +1038,12 @@ local success, err = pcall(function()
             return
         end
 
-        local part = tChar:FindFirstChild(aimPart or "Head") or tChar:FindFirstChild("HumanoidRootPart")
-        if not part then return end
+        UpdateLockOnCorners(tPlr)
+    end))
 
-        UpdateLockOnCorners(part)
-
-        if lockOnMode == "Aim" then
-            local cam = W.CurrentCamera
-            if not cam then return end
-            local alpha = math.clamp(tonumber(aimSmoothness) or 0.25, 0.08, 1)
-            local goal = CFrame.lookAt(cam.CFrame.Position, part.Position)
-            cam.CFrame = cam.CFrame:Lerp(goal, alpha)
-        end
-        -- Silent: metamethod + silent aim đã xử lý
-    end)
-
-    P.PlayerRemoving:Connect(function(plr)
+    Track(P.PlayerRemoving:Connect(function(plr)
         if lockOnPlayer == plr then ClearLockOn() end
-    end)
+    end))
 
     local function ToggleTargetMode(state)
         local now = tick()
@@ -1062,7 +1083,8 @@ local success, err = pcall(function()
         pcall(ToggleTargetMode)
     end)
 
-    UIS.InputBegan:Connect(function(input, gameProcessed)
+    Track(UIS.InputBegan:Connect(function(input, gameProcessed)
+        if hubDestroyed then return end
         if waitingForKeybind and (tick() - waitingForKeybindSince) > 5 then
             ClearKeybindWait()
             RefreshKeybindTitles()
@@ -1090,7 +1112,7 @@ local success, err = pcall(function()
                 end
             end
         end
-    end)
+    end))
 
     local function GetPlayerListNames()
         local names = {}
@@ -1103,9 +1125,10 @@ local success, err = pcall(function()
     pcall(function()
         local rawMeta = getrawmetatable(game)
         local oldIndex = rawMeta.__index
+        hookRawMeta, hookOldIndex = rawMeta, oldIndex
         setreadonly(rawMeta, false)
         rawMeta.__index = newcclosure(function(self, key)
-            if not checkcaller() and (silentAimEnabled or (lockOnActive and lockOnMode == "Silent")) and self == Mouse then
+            if not hubDestroyed and not checkcaller() and (silentAimEnabled or (lockOnActive and lockOnMode == "Silent")) and self == Mouse then
                 local targetPart = nil
                 if lockOnActive and lockOnPlayer and lockOnPlayer.Character then
                     targetPart = lockOnPlayer.Character:FindFirstChild(aimPart or "Head")
@@ -1142,11 +1165,29 @@ local success, err = pcall(function()
         Title = "QY HUB",
     })
 
-    local hubDestroyed = false
     local function CleanupQHub()
         if hubDestroyed then return end
         hubDestroyed = true
         uiOpen = false
+        for _, c in ipairs(Conns) do
+            pcall(function() c:Disconnect() end)
+        end
+        Conns = {}
+        pcall(function()
+            if hookRawMeta and hookOldIndex then
+                setreadonly(hookRawMeta, false)
+                hookRawMeta.__index = hookOldIndex
+                setreadonly(hookRawMeta, true)
+            end
+        end)
+        pcall(function()
+            for plr in pairs(ESPData) do
+                if ClearPlayerESP then ClearPlayerESP(plr) end
+            end
+        end)
+        fixLag40Enabled = false
+        pcall(function() if fixLag40Conn then fixLag40Conn:Disconnect() end end)
+        fixLag40Conn = nil
         waitingForKeybind = nil
         waitingForKeybindSince = 0
         pcall(function()
@@ -1173,6 +1214,7 @@ local success, err = pcall(function()
                 end)
             end
             pcall(function() RS:UnbindFromRenderStep("QHub_TargetFollow") end)
+            pcall(function() RS:UnbindFromRenderStep("QHub_SilentFace") end)
 
             local function wipe(name)
                 local cg = game:GetService("CoreGui")
@@ -1305,7 +1347,7 @@ local success, err = pcall(function()
     task.spawn(function()
         local cg = game:GetService("CoreGui")
         local conn
-        conn = cg.ChildRemoved:Connect(function(child)
+        conn = Track(cg.ChildRemoved:Connect(function(child)
             if hubDestroyed then
                 pcall(function() conn:Disconnect() end)
                 return
@@ -1324,7 +1366,7 @@ local success, err = pcall(function()
                     end
                 end)
             end
-        end)
+        end))
     end)
 
     menuKeybindBtn = Tabs.Info:Button({
@@ -1418,7 +1460,8 @@ local success, err = pcall(function()
         Callback = function(v) aimFOV = v end
     })
 
-    RS.RenderStepped:Connect(function()
+    Track(RS.RenderStepped:Connect(function()
+        if hubDestroyed then return end
         local aimFovPos = GetScreenCenter()
         local targetFovPos = GetMouseScreenPos()
 
@@ -1468,25 +1511,66 @@ local success, err = pcall(function()
             end
         end
 
-        do
-            local targetPart = nil
-            if lockOnActive and lockOnPlayer and lockOnPlayer.Character then
-                targetPart = lockOnPlayer.Character:FindFirstChild(aimPart or "Head")
-                    or lockOnPlayer.Character:FindFirstChild("HumanoidRootPart")
-            elseif silentAimEnabled then
-                targetPart = select(1, GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, aimFovPos))
-            end
-            if targetPart then
-                local char = LP.Character
-                local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    local pos = hrp.Position
-                    local lookAt = Vector3.new(targetPart.Position.X, pos.Y, targetPart.Position.Z)
-                    local goalCF = CFrame.new(pos, lookAt)
-                    hrp.CFrame = hrp.CFrame:Lerp(goalCF, math.clamp(aimSmoothness or 0.2, 0.05, 1))
-                end
-            end
+    end))
+
+    -- Silent facing: xoay HRP về target ở priority Last, sau khi camera và shift lock đã xoay nhân vật trong frame.
+    -- Shift lock ghi đè hướng nhân vật mỗi frame nên phải snap (alpha 1) thay vì lerp từng phần.
+    local SILENT_RESUME_DELAY = 0.3
+    local silentResumeAt = 0
+    local SILENT_BLOCK_STATES = {
+        [Enum.HumanoidStateType.FallingDown] = true,
+        [Enum.HumanoidStateType.Ragdoll] = true,
+        [Enum.HumanoidStateType.Physics] = true,
+        [Enum.HumanoidStateType.PlatformStanding] = true,
+        [Enum.HumanoidStateType.Dead] = true,
+    }
+
+    local function IsStunnedOrKnocked(hum, hrp)
+        if hum.PlatformStand then return true end
+        local okState, st = pcall(function() return hum:GetState() end)
+        if okState and SILENT_BLOCK_STATES[st] then return true end
+        return false
+    end
+
+    local function GetSilentFaceTarget()
+        if lockOnActive and lockOnPlayer and lockOnPlayer.Character then
+            local c = lockOnPlayer.Character
+            return c:FindFirstChild(aimPart or "Head") or c:FindFirstChild("HumanoidRootPart"), (lockOnMode == "Silent")
         end
+        if silentAimEnabled then
+            return select(1, GetClosestTargetToMouseFOV(aimFOV, aimWallCheck, aimTeamCheck, aimPart, GetScreenCenter())), false
+        end
+        return nil, false
+    end
+
+    pcall(function() RS:UnbindFromRenderStep("QHub_SilentFace") end)
+    RS:BindToRenderStep("QHub_SilentFace", Enum.RenderPriority.Last.Value, function()
+        if hubDestroyed then return end
+        if not (lockOnActive or silentAimEnabled) then return end
+
+        local char = LP.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum or hum.Health <= 0 then return end
+
+        local now = os.clock()
+        if IsStunnedOrKnocked(hum, hrp) then
+            silentResumeAt = now + SILENT_RESUME_DELAY
+            return
+        end
+        if now < silentResumeAt then return end
+
+        local targetPart, forceSnap = GetSilentFaceTarget()
+        if not targetPart or not targetPart.Parent then return end
+
+        local pos, tp = hrp.Position, targetPart.Position
+        local flat = Vector3.new(tp.X - pos.X, 0, tp.Z - pos.Z)
+        local mag = flat.Magnitude
+        if mag ~= mag or mag < 0.05 or mag == math.huge then return end
+
+        local shiftLock = UIS.MouseBehavior == Enum.MouseBehavior.LockCenter or hum.AutoRotate == false
+        local alpha = (forceSnap or shiftLock) and 1 or math.clamp(aimSmoothness or 0.2, 0.05, 1)
+        hrp.CFrame = hrp.CFrame:Lerp(CFrame.lookAt(pos, pos + flat), alpha)
     end)
 
 
@@ -1540,8 +1624,6 @@ local success, err = pcall(function()
         end
     })
 
-    local fixLag40Enabled = false
-    local fixLag40Conn = nil
     local fixLag40Queue = {}
     local fixLag40Queued = {}
     local fixLag40BatchRunning = false
@@ -1859,7 +1941,7 @@ local success, err = pcall(function()
 
     ModeDropdownObj = Tabs.Target:Dropdown({
         Title = "Target Position Mode",
-        Values = {"Behind", "BehindFront", "Under", "Spin"},
+        Values = {"Behind", "Top", "Under", "Spin"},
         Value = "Behind",
         Callback = function(v)
             if syncingMode then return end
@@ -1939,8 +2021,8 @@ local success, err = pcall(function()
             end
         end)
     end
-    P.PlayerAdded:Connect(UpdateDropdowns)
-    P.PlayerRemoving:Connect(UpdateDropdowns)
+    Track(P.PlayerAdded:Connect(UpdateDropdowns))
+    Track(P.PlayerRemoving:Connect(UpdateDropdowns))
 
     ToggleTargetUIObj = Tabs.Target:Toggle({
         Title = "TP To Target Mode",
@@ -1962,227 +2044,7 @@ local success, err = pcall(function()
         end
     })
 
-    -- Auto Fam Kill: BehindFront + skill 1-4 (0.5s) → next target on death
-    local autoFamKill = false
-    local autoFamConn = nil
-    local autoFamSkillIdx = 1
-    local autoFamLastSkill = 0
-
-    local function FamIsAlive(plr)
-        if not plr or not plr.Parent then return false end
-        local char = plr.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        return hum and hum.Health > 0 and char:FindFirstChild("HumanoidRootPart") ~= nil
-    end
-
-    local function FamPickNextTarget()
-        local myChar = LP.Character
-        local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        local best, bestD = nil, math.huge
-        for _, plr in ipairs(P:GetPlayers()) do
-            if plr ~= LP and FamIsAlive(plr) then
-                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                local d = myHrp and (hrp.Position - myHrp.Position).Magnitude or 0
-                if d < bestD then
-                    bestD = d
-                    best = plr
-                end
-            end
-        end
-        return best
-    end
-
-    local function FamPressKey(key)
-        -- TSB skill: Communicate KeyPress (không VirtualInput)
-        local char = LP.Character
-        if not char then return end
-        local comm = char:FindFirstChild("Communicate")
-        if comm and comm.FireServer then
-            pcall(function()
-                comm:FireServer({ Goal = "KeyPress", Key = key })
-            end)
-            pcall(function()
-                comm:FireServer({
-                    [1] = {
-                        Goal = "KeyPress",
-                        Key = key,
-                    }
-                })
-            end)
-            task.delay(0.06, function()
-                pcall(function()
-                    if char.Parent and comm.Parent then
-                        comm:FireServer({ Goal = "KeyRelease", Key = key })
-                    end
-                end)
-            end)
-        end
-    end
-
-    local function FamUseSkillSlot(slot)
-        -- slot 1-4: phím số + Console Move tool trong backpack/character
-        local keys = {
-            Enum.KeyCode.One,
-            Enum.KeyCode.Two,
-            Enum.KeyCode.Three,
-            Enum.KeyCode.Four,
-        }
-        local key = keys[((slot - 1) % 4) + 1]
-        FamPressKey(key)
-
-        local char = LP.Character
-        if not char then return end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        local comm = char:FindFirstChild("Communicate")
-        local tools = {}
-        pcall(function()
-            for _, t in ipairs(char:GetChildren()) do
-                if t:IsA("Tool") then table.insert(tools, t) end
-            end
-            local bp = LP:FindFirstChild("Backpack")
-            if bp then
-                for _, t in ipairs(bp:GetChildren()) do
-                    if t:IsA("Tool") then table.insert(tools, t) end
-                end
-            end
-        end)
-        -- ưu tiên tool theo thứ tự; slot lấy tool tương ứng nếu có
-        local tool = tools[slot] or tools[((slot - 1) % math.max(#tools, 1)) + 1]
-        if tool and hum then
-            pcall(function() hum:EquipTool(tool) end)
-            pcall(function() tool:Activate() end)
-            if comm and comm.FireServer then
-                pcall(function()
-                    comm:FireServer({ Goal = "Console Move", Tool = tool })
-                end)
-                pcall(function()
-                    comm:FireServer({
-                        [1] = {
-                            Goal = "Console Move",
-                            Tool = tool,
-                        }
-                    })
-                end)
-            end
-        end
-    end
-
-    local function FamNormalAttack()
-        -- TSB đánh thường qua Communicate, không đụng chuột/cảm ứng
-        local char = LP.Character
-        local comm = char and char:FindFirstChild("Communicate")
-        if not (comm and comm.FireServer) then return end
-        pcall(function()
-            comm:FireServer({ Goal = "LeftClick" })
-        end)
-        pcall(function()
-            comm:FireServer({ Goal = "Console LeftClick" })
-        end)
-        pcall(function()
-            local tool = char:FindFirstChildOfClass("Tool")
-            if tool then
-                comm:FireServer({ Goal = "Console Move", Tool = tool })
-            end
-        end)
-    end
-
-    local function StopAutoFamKill()
-        autoFamKill = false
-        if autoFamConn then
-            pcall(function() autoFamConn:Disconnect() end)
-            autoFamConn = nil
-        end
-    end
-
-    local autoFamLastHit = 0
-
-    local function StartAutoFamKill()
-        if autoFamConn then return end
-        autoFamSkillIdx = 1
-        autoFamLastSkill = 0
-        autoFamLastHit = 0
-        targetPositionMode = "Spin"
-        spinAngle = 0
-        pcall(function()
-            if ModeDropdownObj and ModeDropdownObj.Select then
-                ModeDropdownObj:Select("Spin")
-            end
-            if ModeTargetBtn then ModeTargetBtn.Text = "Spin" end
-        end)
-
-        autoFamConn = RS.Heartbeat:Connect(function()
-            if not autoFamKill or hubDestroyed then
-                StopAutoFamKill()
-                return
-            end
-
-            local t = SelectedTargetPlayer
-            if not FamIsAlive(t) then
-                local nxt = FamPickNextTarget()
-                if nxt then
-                    targetModeEnabled = true
-                    StartTargetingPlayer(nxt, true)
-                else
-                    return
-                end
-            else
-                if not targetModeEnabled or SelectedTargetPlayer ~= t then
-                    targetModeEnabled = true
-                    StartTargetingPlayer(t, true)
-                end
-                if targetPositionMode ~= "Spin" then
-                    targetPositionMode = "Spin"
-                end
-            end
-
-            local now = os.clock()
-            -- skills 1-4 mỗi 0.20s
-            if now - autoFamLastSkill >= 0.20 then
-                autoFamLastSkill = now
-                local slot = ((autoFamSkillIdx - 1) % 4) + 1
-                autoFamSkillIdx = autoFamSkillIdx + 1
-                FamUseSkillSlot(slot)
-            end
-            -- đánh thường 0.35s / lần (Communicate only)
-            if now - autoFamLastHit >= 0.35 then
-                autoFamLastHit = now
-                FamNormalAttack()
-            end
-        end)
-    end
-
-    Tabs.Target:Toggle({
-        Title = "Auto Fam Kill",
-        Value = false,
-        Callback = function(state)
-            autoFamKill = state
-            if state then
-                StartAutoFamKill()
-                local nxt = FamPickNextTarget()
-                if nxt then
-                    StartTargetingPlayer(nxt, true)
-                end
-            else
-                StopAutoFamKill()
-                targetModeEnabled = false
-                SelectedTargetPlayer = nil
-                pcall(function()
-                    if StopTargeting then StopTargeting() end
-                end)
-                pcall(function()
-                    RestoreGravity()
-                    ResetCamToSelf()
-                end)
-                task.defer(function()
-                    pcall(function() SyncAllTargetUI(false) end)
-                end)
-            end
-        end
-    })
-
-    local ESPData = {}
-
-    local TracerGui = Instance.new("ScreenGui")
+    TracerGui = Instance.new("ScreenGui")
     TracerGui.Name = "QHubESPTracers"
     TracerGui.ResetOnSpawn = false
     TracerGui.IgnoreGuiInset = true
@@ -2195,7 +2057,7 @@ local success, err = pcall(function()
         TracerGui.Parent = LP:WaitForChild("PlayerGui")
     end
 
-    local function ClearPlayerESP(plr)
+    ClearPlayerESP = function(plr)
         local d = ESPData[plr]
         if not d then return end
         for _, obj in pairs(d) do
@@ -2224,7 +2086,7 @@ local success, err = pcall(function()
         ClearPlayerESP(plr)
 
         local function SetupCharacter(char)
-            if not char or plr == LP then return end
+            if hubDestroyed or not char or plr == LP then return end
             local hrp = char:WaitForChild("HumanoidRootPart", 8)
             local hum = char:WaitForChild("Humanoid", 8)
             if not hrp or not hum then return end
@@ -2338,14 +2200,18 @@ local success, err = pcall(function()
         end
 
         if plr.Character then task.spawn(SetupCharacter, plr.Character) end
-        plr.CharacterAdded:Connect(function(c) task.spawn(SetupCharacter, c) end)
-        plr.CharacterRemoving:Connect(function() ClearPlayerESP(plr) end)
+        Track(plr.CharacterAdded:Connect(function(c)
+            if hubDestroyed then return end
+            task.spawn(SetupCharacter, c)
+        end))
+        Track(plr.CharacterRemoving:Connect(function() ClearPlayerESP(plr) end))
     end
 
     task.defer(function()
+        if hubDestroyed then return end
         for _, p in ipairs(P:GetPlayers()) do CreateESP(p) end
-        P.PlayerAdded:Connect(CreateESP)
-        P.PlayerRemoving:Connect(function(p) ClearPlayerESP(p) end)
+        Track(P.PlayerAdded:Connect(CreateESP))
+        Track(P.PlayerRemoving:Connect(function(p) ClearPlayerESP(p) end))
     end)
 
     local function UpdateESPStates()
@@ -2377,7 +2243,7 @@ local success, err = pcall(function()
     end
 
     task.spawn(function()
-        while true do
+        while not hubDestroyed do
             task.wait(1.5)
             if espHighlight then
                 pcall(UpdateESPStates)
@@ -2402,7 +2268,8 @@ local success, err = pcall(function()
         frame.Visible = true
     end
 
-    RS.RenderStepped:Connect(function()
+    Track(RS.RenderStepped:Connect(function()
+        if hubDestroyed then return end
         local myHrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
         local viewport = Cam.ViewportSize
         local fromPos = Vector2.new(viewport.X / 2, 2)
@@ -2450,7 +2317,7 @@ local success, err = pcall(function()
                 if data.tracerLine then data.tracerLine.Visible = false end
             end
         end
-    end)
+    end))
 
     Tabs.ESP:Toggle({
         Title = "ESP Highlight",
@@ -2492,7 +2359,7 @@ local success, err = pcall(function()
         Callback = function(v) espTeamCheck = v UpdateESPStates() end
     })
 
-    local function ToggleFly(state)
+    ToggleFly = function(state)
         if state == nil then state = not flyEnabled end
         flyEnabled = state
         SyncFlyUI(flyEnabled)
@@ -2753,12 +2620,13 @@ local success, err = pcall(function()
         Callback = function(state) infJumpEnabled = state end
     })
 
-    UIS.JumpRequest:Connect(function()
+    Track(UIS.JumpRequest:Connect(function()
+        if hubDestroyed then return end
         if infJumpEnabled and LP.Character then
             local hum = LP.Character:FindFirstChildOfClass("Humanoid")
             if hum then hum:ChangeState("Jumping") end
         end
-    end)
+    end))
 
     Tabs.Misc:Toggle({
         Title = "Noclip",
@@ -2786,7 +2654,8 @@ local success, err = pcall(function()
         end
     })
 
-    UIS.InputBegan:Connect(function(input, _gameProcessed)
+    Track(UIS.InputBegan:Connect(function(input, _gameProcessed)
+        if hubDestroyed then return end
         if UIS:GetFocusedTextBox() then return end
         if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 
@@ -2829,7 +2698,7 @@ local success, err = pcall(function()
         elseif KeyMatches(lockOnKeybind, key) then
             pcall(ToggleLockOn)
         end
-    end)
+    end))
 
     pcall(function()
         if Tabs.Info and Tabs.Info.Select then
