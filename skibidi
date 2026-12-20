@@ -49,6 +49,7 @@ local success, err = pcall(function()
     local flyToggleUI = nil
     local flyV3Gui = nil
     local StopUnder
+    local ToggleFly, TracerGui -- khai báo trước: CleanupQHub (ở trên) dùng chúng trước khi định nghĩa bên dưới
 
     local targetKeybind = Enum.KeyCode.R
     local underKeybind = Enum.KeyCode.H
@@ -377,35 +378,18 @@ local success, err = pcall(function()
     NumTargetBox.BorderSizePixel = 0
     Instance.new("UICorner", NumTargetBox).CornerRadius = UDim.new(0.2, 0)
 
-    FlyToggleBtn = Instance.new("TextButton")
-    FlyToggleBtn.Name = "FlyToggleBtn"
-    FlyToggleBtn.Parent = TargetMobileGui
-    FlyToggleBtn.BackgroundColor3 = Color3.fromRGB(220, 30, 30)
-    FlyToggleBtn.Position = UDim2.new(0.05, 0, 0.43, 0)
-    FlyToggleBtn.Size = UDim2.new(0, 45, 0, 45)
-    FlyToggleBtn.Font = Enum.Font.SourceSansBold
-    FlyToggleBtn.Text = "FLY"
-    FlyToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    FlyToggleBtn.TextSize = 13
-    FlyToggleBtn.Active = true
-    FlyToggleBtn.BorderSizePixel = 0
-    FlyToggleBtn.Visible = false
-    Instance.new("UICorner", FlyToggleBtn).CornerRadius = UDim.new(0, 6) 
-
     local baseSizes = {
         [TargetToggleBtn] = UDim2.new(0, 45, 0, 45),
         [ModeTargetBtn] = UDim2.new(0, 55, 0, 25),
         [NumTargetBox] = UDim2.new(0, 55, 0, 28),
-        [FlyToggleBtn] = UDim2.new(0, 45, 0, 45),
     }
     local baseTextSizes = {
         [TargetToggleBtn] = 15,
         [ModeTargetBtn] = 12,
         [NumTargetBox] = 14,
-        [FlyToggleBtn] = 13,
     }
 
-    mobileNumElements = { TargetToggleBtn, ModeTargetBtn, NumTargetBox, FlyToggleBtn }
+    mobileNumElements = { TargetToggleBtn, ModeTargetBtn, NumTargetBox }
     for _, el in ipairs(mobileNumElements) do el.Visible = false end
 
     local function ApplyNumScale(scale)
@@ -1638,13 +1622,6 @@ local success, err = pcall(function()
         Callback = function(state) NumTargetBox.Visible = state end
     })
     Tabs.Target:Toggle({
-        Title = "Show Num Fly",
-        Value = false,
-        Callback = function(state)
-            if FlyToggleBtn then FlyToggleBtn.Visible = state end
-        end
-    })
-    Tabs.Target:Toggle({
         Title = "Draw Target FOV",
         Value = false,
         Callback = function(state) showTargetFOVCircle = state end
@@ -1706,7 +1683,7 @@ local success, err = pcall(function()
 
     local ESPData = {}
 
-    local TracerGui = Instance.new("ScreenGui")
+    TracerGui = Instance.new("ScreenGui")
     TracerGui.Name = "QHubESPTracers"
     TracerGui.ResetOnSpawn = false
     TracerGui.IgnoreGuiInset = true
@@ -2016,7 +1993,7 @@ local success, err = pcall(function()
         Callback = function(v) espTeamCheck = v UpdateESPStates() end
     })
 
-    local function ToggleFly(state)
+    ToggleFly = function(state)
         if state == nil then state = not flyEnabled end
         flyEnabled = state
         SyncFlyUI(flyEnabled)
@@ -2089,18 +2066,6 @@ local success, err = pcall(function()
         end
     end
 
-    local lastFlyBtnAt = 0
-    local function OnFlyBtnPress()
-        if tick() - lastFlyBtnAt < 0.25 then return end
-        lastFlyBtnAt = tick()
-        pcall(function() ToggleFly() end)
-    end
-    pcall(function()
-        FlyToggleBtn.Active = true
-        FlyToggleBtn.ZIndex = 50
-        FlyToggleBtn.MouseButton1Click:Connect(OnFlyBtnPress)
-        FlyToggleBtn.Activated:Connect(OnFlyBtnPress)
-    end)
 
 
     Tabs.Scripts:Button({
@@ -2263,14 +2228,6 @@ local success, err = pcall(function()
         end
     })
 
-    Tabs.Misc:Toggle({
-        Title = "Hiện nút Fly (mobile)",
-        Value = false,
-        Callback = function(state)
-            if FlyToggleBtn then FlyToggleBtn.Visible = state end
-        end
-    })
-
     -- ===== Spin nhân vật (khác với mode Spin của Target) =====
     local charSpinEnabled = false
     local charSpinDegPerSec = 720 -- độ/giây, CHƯA hiệu chuẩn
@@ -2316,18 +2273,19 @@ local success, err = pcall(function()
     })
 
     -- ===== Tàng hình dưới đất (desync vị trí replicate) =====
-    -- Ở Heartbeat (sau bước vật lý, trước khi gửi mạng) dời HumanoidRootPart xuống dưới `underDepth` studs,
+    -- Vị trí gửi đi = sát đáy void (cao hơn mốc 30 studs) + dời ngang rất xa map.
+    -- Ở Heartbeat (sau bước vật lý, trước khi gửi mạng) dời HumanoidRootPart xuống sát đáy void (không có chỉnh độ sâu),
     -- rồi ở RenderStepped (đầu frame kế, trước vật lý và camera) trả về vị trí thật. Máy mình luôn mô phỏng/hiển thị ở vị trí thật,
     -- còn thứ được gửi đi là vị trí dưới đất. Kết quả phụ thuộc game: server dùng vị trí replicate hay vị trí client báo cho hit detection.
     local underEnabled = false
-    local underDepth = 25             -- studs, CHƯA hiệu chuẩn
+    local UNDER_FALLBACK_DEPTH = 500  -- studs; chỉ dùng khi game đặt FallenPartsDestroyHeight = -inf, CHƯA hiệu chuẩn
     local underState = nil            -- { hrp, saved = CFrame thật, shifted = CFrame đã dời }
     local underHeartbeat = nil
     local underToggleObj = nil
-    local UNDER_VOID_MARGIN = 30      -- studs giữ cách FallenPartsDestroyHeight để không chết vì rơi void, CHƯA hiệu chuẩn
+    local UNDER_SIDE_OFFSET = 20000   -- studs dời ngang ra rất xa map, CHƯA hiệu chuẩn (phải lớn hơn bán kính map)
+    local UNDER_VOID_MARGIN = 1       -- studs giữ cách FallenPartsDestroyHeight để không chết vì rơi void, CHƯA hiệu chuẩn
     local UNDER_GHOST_ALPHA = 0.6     -- độ mờ nhân vật mình khi đang tàng hình (chỉ máy mình thấy), CHƯA hiệu chuẩn
     local underGhostParts, underGhostAt = {}, 0
-    local underClampNotified = false
 
     local function UnderGhostRestore()
         for part in pairs(underGhostParts) do
@@ -2372,13 +2330,11 @@ local success, err = pcall(function()
         pcall(function() RS:UnbindFromRenderStep("QHub_UnderGhost") end)
         pcall(UnderRevert)
         pcall(UnderGhostRestore)
-        underClampNotified = false
     end
 
     local function StartUnder()
         if underEnabled then return end
         underEnabled = true
-        underClampNotified = false
         pcall(function() RS:UnbindFromRenderStep("QHub_UnderGhost") end)
         RS:BindToRenderStep("QHub_UnderGhost", Enum.RenderPriority.Last.Value, function()
             pcall(UnderGhostStep)
@@ -2398,23 +2354,22 @@ local success, err = pcall(function()
             local cf = hrp.CFrame
             local pos = cf.Position
             if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then return end
-            -- Giới hạn độ sâu để vị trí gửi đi luôn cao hơn FallenPartsDestroyHeight + UNDER_VOID_MARGIN (rơi dưới đó là chết/bị xóa part)
-            local depth = underDepth
+            -- Vị trí gửi đi cố định ngay phía trên đáy void: Y = FallenPartsDestroyHeight + UNDER_VOID_MARGIN
             local fpdh = W.FallenPartsDestroyHeight
+            local depth
             if fpdh > -math.huge then
-                local maxDepth = pos.Y - (fpdh + UNDER_VOID_MARGIN)
-                if maxDepth < depth then
-                    depth = maxDepth
-                    if not underClampNotified then
-                        underClampNotified = true
-                        pcall(function()
-                            WindUI:Notify({ Title = "Tàng hình", Content = "Độ sâu bị giới hạn còn " .. math.floor(math.max(depth, 0)) .. " studs để không rơi vào void", Duration = 3 })
-                        end)
-                    end
-                end
+                depth = pos.Y - (fpdh + UNDER_VOID_MARGIN)
+            else
+                depth = UNDER_FALLBACK_DEPTH
             end
-            if depth < 3 then return end -- không còn chỗ để xuống
-            local shifted = cf + Vector3.new(0, -depth, 0)
+            if depth < 3 then return end -- đang ở sát hoặc dưới đáy void: không còn chỗ để xuống
+            -- Vừa hạ sát đáy void (an toàn, cao hơn mốc 30 studs) vừa dời ngang ra rất xa map.
+            -- Hướng ngang = từ gốc tọa độ ra phía mình đang đứng; gần gốc thì dùng +X.
+            local flat = Vector3.new(pos.X, 0, pos.Z)
+            local dir = flat.Magnitude > 1 and flat.Unit or Vector3.new(1, 0, 0)
+            local shifted = cf + Vector3.new(0, -depth, 0) + dir * UNDER_SIDE_OFFSET
+            local sp = shifted.Position
+            if math.abs(sp.X) > 1e5 or math.abs(sp.Z) > 1e5 then return end
             underState = { hrp = hrp, saved = cf, shifted = shifted }
             hrp.CFrame = shifted
         end)
@@ -2425,16 +2380,6 @@ local success, err = pcall(function()
         Value = false,
         Callback = function(state)
             if state then StartUnder() else StopUnder() end
-        end
-    })
-
-    Tabs.Misc:Slider({
-        Title = "Độ sâu dưới đất (studs)",
-        Step = 1,
-        Value = { Min = 3, Max = 500, Default = 25 },
-        Callback = function(v)
-            local n = tonumber(v)
-            if n and n == n and n > 0 and n < math.huge then underDepth = n end
         end
     })
 
