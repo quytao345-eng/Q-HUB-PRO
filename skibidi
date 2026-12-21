@@ -2287,6 +2287,33 @@ local success, err = pcall(function()
     local UNDER_GHOST_ALPHA = 0.6     -- độ mờ nhân vật mình khi đang tàng hình (chỉ máy mình thấy), CHƯA hiệu chuẩn
     local underGhostParts, underGhostAt = {}, 0
 
+    -- Nút Num cho Tàng hình (cùng kiểu nút Target: kéo được, đổi cỡ theo slider "Kích thước Num", ẩn mặc định)
+    local UnderToggleBtn = Instance.new("TextButton")
+    UnderToggleBtn.Name = "UnderToggleBtn"
+    UnderToggleBtn.Parent = TargetMobileGui
+    UnderToggleBtn.BackgroundColor3 = Color3.fromRGB(220, 30, 30)
+    UnderToggleBtn.Position = UDim2.new(0.05, 0, 0.44, 0)
+    UnderToggleBtn.Size = UDim2.new(0, 45, 0, 45)
+    UnderToggleBtn.Font = Enum.Font.SourceSansBold
+    UnderToggleBtn.Text = "HIDE"
+    UnderToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    UnderToggleBtn.TextSize = 15
+    UnderToggleBtn.Active = true
+    UnderToggleBtn.BorderSizePixel = 0
+    UnderToggleBtn.Visible = false
+    Instance.new("UICorner", UnderToggleBtn).CornerRadius = UDim.new(0, 6)
+
+    baseSizes[UnderToggleBtn] = UDim2.new(0, 45, 0, 45)
+    baseTextSizes[UnderToggleBtn] = 15
+    table.insert(mobileNumElements, UnderToggleBtn)
+    MakeDraggable(UnderToggleBtn)
+    ApplyNumScale(numScale)
+
+    local function SetUnderBtnUI(on)
+        UnderToggleBtn.Text = on and "ON" or "HIDE"
+        UnderToggleBtn.BackgroundColor3 = on and Color3.fromRGB(30, 220, 30) or Color3.fromRGB(220, 30, 30)
+    end
+
     local function UnderGhostRestore()
         for part in pairs(underGhostParts) do
             pcall(function() part.LocalTransparencyModifier = 0 end)
@@ -2307,6 +2334,77 @@ local success, err = pcall(function()
         for part in pairs(underGhostParts) do
             if part.Parent then part.LocalTransparencyModifier = UNDER_GHOST_ALPHA else underGhostParts[part] = nil end
         end
+    end
+
+    -- Đế đứng dưới chân nhân vật chính, chỉ chạy khi Tàng hình bật.
+    -- Part do client tạo nên KHÔNG replicate: nó chỉ đỡ vật lý máy mình, người khác và server không thấy.
+    -- Hành vi: còn mặt đất trong tầm dò (probe) thì đế nằm ngay dưới mặt đất đó (vô hình trong thực tế);
+    -- hết đất (rơi khỏi mép, bay, void) thì đế giữ nguyên độ cao cuối cùng, nên bạn đứng được giữa không trung.
+    -- Mức chân: R15 = HipHeight + nửa cao HRP; R6 = nửa cao HRP + 2 (chân R6 dài 2 studs, chưa đo trên rig bị scale).
+    local UnderPad = {
+        enabled = true,
+        part = nil,
+        topY = nil,                    -- độ cao mặt trên của đế (đang được giữ)
+        params = nil,
+        size = Vector3.new(8, 1, 8),   -- CHƯA hiệu chuẩn
+        alpha = 0.75,                  -- độ trong suốt, chỉ máy mình thấy, CHƯA hiệu chuẩn
+        probe = 6,                     -- studs dò mặt đất dưới chân, CHƯA hiệu chuẩn
+    }
+
+    function UnderPad.destroy()
+        local p = UnderPad.part
+        UnderPad.part, UnderPad.topY = nil, nil
+        if p then pcall(function() p:Destroy() end) end
+    end
+
+    function UnderPad.step()
+        local c = LP.Character
+        local hrp = c and c:FindFirstChild("HumanoidRootPart")
+        local hum = c and c:FindFirstChildOfClass("Humanoid")
+        -- Target tự ghi CFrame mỗi frame và Tàng hình bị bỏ qua khi Target bật: không giữ đế lúc đó
+        if not UnderPad.enabled or targetModeEnabled or not hrp or not hum or hum.Health <= 0 then
+            UnderPad.destroy()
+            return
+        end
+        local pos = hrp.Position
+        if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then return end
+        local feet
+        if hum.RigType == Enum.HumanoidRigType.R6 then
+            feet = hrp.Size.Y / 2 + 2
+        else
+            feet = hum.HipHeight + hrp.Size.Y / 2
+        end
+
+        local p = UnderPad.part
+        if not p or not p.Parent then
+            p = Instance.new("Part")
+            p.Name = "QHub_UnderPad"
+            p.Anchored = true
+            p.CanCollide = true
+            p.CanTouch = false
+            p.Size = UnderPad.size
+            p.Color = Color3.fromRGB(130, 130, 130)
+            p.Material = Enum.Material.SmoothPlastic
+            p.Transparency = UnderPad.alpha
+            p.Parent = W
+            UnderPad.part = p
+            UnderPad.topY = nil
+        end
+
+        local params = UnderPad.params
+        if not params then
+            params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            UnderPad.params = params
+        end
+        params.FilterDescendantsInstances = { c, p }
+        local hit = W:Raycast(pos, Vector3.new(0, -(feet + UnderPad.probe), 0), params)
+        if hit then
+            UnderPad.topY = hit.Position.Y - 0.05 -- hơi thấp hơn mặt đất để khỏi z-fight
+        elseif UnderPad.topY == nil then
+            UnderPad.topY = pos.Y - feet - 0.05
+        end
+        p.CFrame = CFrame.new(pos.X, UnderPad.topY - UnderPad.size.Y / 2, pos.Z)
     end
 
     local function UnderRevert()
@@ -2330,14 +2428,18 @@ local success, err = pcall(function()
         pcall(function() RS:UnbindFromRenderStep("QHub_UnderGhost") end)
         pcall(UnderRevert)
         pcall(UnderGhostRestore)
+        pcall(UnderPad.destroy)
+        pcall(SetUnderBtnUI, false)
     end
 
     local function StartUnder()
         if underEnabled then return end
         underEnabled = true
+        pcall(SetUnderBtnUI, true)
         pcall(function() RS:UnbindFromRenderStep("QHub_UnderGhost") end)
         RS:BindToRenderStep("QHub_UnderGhost", Enum.RenderPriority.Last.Value, function()
             pcall(UnderGhostStep)
+            pcall(UnderPad.step)
         end)
         pcall(function() RS:UnbindFromRenderStep("QHub_UnderRestore") end)
         RS:BindToRenderStep("QHub_UnderRestore", Enum.RenderPriority.First.Value, function()
@@ -2380,6 +2482,32 @@ local success, err = pcall(function()
         Value = false,
         Callback = function(state)
             if state then StartUnder() else StopUnder() end
+        end
+    })
+
+    UnderToggleBtn.MouseButton1Click:Connect(function()
+        if numDraggable then return end -- đang bật "Di chuyển Num": chạm chỉ để kéo
+        local newState = not underEnabled
+        if underToggleObj and underToggleObj.Set then
+            pcall(function() underToggleObj:Set(newState) end)
+        end
+        if underEnabled ~= newState then -- Set không kích Callback: gọi trực tiếp
+            if newState then StartUnder() else StopUnder() end
+        end
+    end)
+
+    Tabs.Misc:Toggle({
+        Title = "Show Under Button",
+        Value = false,
+        Callback = function(state) UnderToggleBtn.Visible = state end
+    })
+
+    Tabs.Misc:Toggle({
+        Title = "Đế đứng khi Tàng hình",
+        Value = true,
+        Callback = function(state)
+            UnderPad.enabled = state
+            if not state then pcall(UnderPad.destroy) end
         end
     })
 
